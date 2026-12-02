@@ -3,7 +3,7 @@
 import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import {
   Home,
   Users,
@@ -39,10 +39,11 @@ import {
   Award,
   UserCheck,
   Compass,
+  ArrowLeftRight,
 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { useAppStore } from "@/lib/store";
-import { useCurrentUser } from "@/lib/useCurrentUser";
+import { useCurrentUser, exitImpersonationToSuperAdmin } from "@/lib/useCurrentUser";
 
 interface SidebarProps {
   mobileOpen?: boolean;
@@ -56,7 +57,8 @@ function SidebarInner({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   const currentProgram = searchParams?.get("program");
 
   const currentUser = useCurrentUser();
-  const { isSuperAdmin, isBranchAdmin, isBranchAssistant, allowedBranch } = currentUser;
+  const { isSuperAdmin, isBranchAdmin, isBranchAssistant, allowedBranch, impersonatedBy } = currentUser;
+  const { update: updateSession } = useSession();
   const { theme, toggleTheme } = useTheme();
   const {
     students,
@@ -974,6 +976,19 @@ function SidebarInner({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                   <Settings className="w-3.5 h-3.5 text-emerald-600" />
                   Pengaturan Akun
                 </Link>
+                {impersonatedBy && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowProfileMenu(false);
+                      await exitImpersonationToSuperAdmin(impersonatedBy, updateSession);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-bold transition text-left cursor-pointer"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-amber-600" />
+                    Kembali ke Super Admin
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

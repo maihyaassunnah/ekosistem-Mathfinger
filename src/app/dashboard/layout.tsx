@@ -3,10 +3,11 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSession } from "next-auth/react";
 import Sidebar from "@/components/dashboard/Sidebar";
 import { AppStoreProvider } from "@/lib/store";
-import { useCurrentUser } from "@/lib/useCurrentUser";
-import { Menu, BookOpen, Sun, Moon, Home, Users, CheckSquare, Award, ShieldAlert, ArrowLeft } from "lucide-react";
+import { useCurrentUser, exitImpersonationToSuperAdmin } from "@/lib/useCurrentUser";
+import { Menu, BookOpen, Sun, Moon, Home, Users, CheckSquare, Award, ShieldAlert, ArrowLeft, ArrowLeftRight, Loader2 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 
 export default function DashboardLayout({
@@ -15,11 +16,24 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isReturningSuperAdmin, setIsReturningSuperAdmin] = useState(false);
   const { theme, toggleTheme } = useTheme();
+  const { update: updateSession } = useSession();
   const pathname = usePathname();
   const currentUser = useCurrentUser();
   const hasAccess = currentUser.canAccess(pathname);
   const isDashboardHome = pathname === "/dashboard";
+
+  const handleReturnToSuperAdmin = async () => {
+    if (isReturningSuperAdmin || !currentUser.impersonatedBy) return;
+    setIsReturningSuperAdmin(true);
+    try {
+      await exitImpersonationToSuperAdmin(currentUser.impersonatedBy, updateSession);
+    } catch (err) {
+      console.error("Failed to return to Super Admin:", err);
+      setIsReturningSuperAdmin(false);
+    }
+  };
 
   return (
     <div className="h-screen w-full flex overflow-hidden bg-math-pattern text-slate-900 dark:text-slate-100 font-sans relative">
@@ -91,6 +105,33 @@ export default function DashboardLayout({
               </div>
             </div>
           </header>
+        )}
+
+        {/* Impersonation Banner when Super Admin is controlling a branch account */}
+        {currentUser.impersonatedBy && (
+          <div className="bg-gradient-to-r from-amber-50 via-amber-100/80 to-emerald-50 dark:from-amber-950/70 dark:via-amber-900/40 dark:to-emerald-950/50 border-b border-amber-200 dark:border-amber-800/70 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30 text-xs">
+            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold">
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+              </span>
+              <span>
+                Mode Kontrol Akun: <strong>{currentUser.name}</strong> ({currentUser.role} • {currentUser.branchName})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleReturnToSuperAdmin}
+              disabled={isReturningSuperAdmin}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isReturningSuperAdmin ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+              )}
+              <span>{isReturningSuperAdmin ? "Mengembalikan..." : "Kembali ke Super Admin"}</span>
+            </button>
+          </div>
         )}
 
         {/* Main Scrollable Content */}

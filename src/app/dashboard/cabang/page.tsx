@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useSession } from "next-auth/react";
 import {
   Building2,
   Users,
@@ -11,6 +12,8 @@ import {
   Edit2,
   Trash2,
   Key,
+  ArrowLeftRight,
+  Loader2,
   CheckCircle2,
   AlertTriangle,
   UserPlus,
@@ -21,6 +24,7 @@ import {
 } from "lucide-react";
 import { useAppStore, BranchAdminItem } from "@/lib/store";
 import { BranchItem } from "@/lib/mock-data";
+import { useCurrentUser, syncLoggedUserCache } from "@/lib/useCurrentUser";
 import CustomSelect from "@/components/ui/CustomSelect";
 
 export default function CabangDanAdminPage() {
@@ -37,9 +41,13 @@ export default function CabangDanAdminPage() {
     students,
   } = useAppStore();
 
+  const { update: updateSession } = useSession();
+  const currentUser = useCurrentUser();
+
   const [activeTab, setActiveTab] = useState<"CABANG" | "ADMIN">("CABANG");
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSubmittingBranch, setIsSubmittingBranch] = useState(false);
+  const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
   const handleManualSync = async () => {
@@ -277,6 +285,43 @@ export default function CabangDanAdminPage() {
     }
   };
 
+  const handleSwitchAccount = async (adm: BranchAdminItem) => {
+    if (impersonatingId) return;
+    if (adm.email.toLowerCase() === currentUser.email.toLowerCase()) {
+      setSuccessToast(`Akun ${adm.fullName} sedang aktif digunakan.`);
+      setTimeout(() => setSuccessToast(null), 2500);
+      return;
+    }
+
+    setImpersonatingId(adm.id);
+    try {
+      const updatedSession = await updateSession({ impersonateUserId: adm.id });
+      const switchedEmail = updatedSession?.user?.email?.toLowerCase().trim();
+
+      if (switchedEmail === adm.email.toLowerCase().trim()) {
+        syncLoggedUserCache({
+          id: adm.id,
+          name: adm.fullName,
+          email: adm.email,
+          role: adm.role,
+          branchName: adm.branchName,
+          avatarUrl: adm.avatarUrl || "",
+        });
+        setSuccessToast(`Masuk langsung ke akun ${adm.fullName}...`);
+        window.location.href = "/dashboard";
+        return;
+      }
+
+      setSuccessToast("Gagal beralih akun. Pastikan Anda login sebagai Super Admin aktif.");
+    } catch (err) {
+      console.error("Error switching account:", err);
+      setSuccessToast("Terjadi kesalahan saat beralih ke akun cabang.");
+    } finally {
+      setImpersonatingId(null);
+      setTimeout(() => setSuccessToast(null), 3500);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1400px] mx-auto">
       {/* Top Header */}
@@ -355,7 +400,44 @@ export default function CabangDanAdminPage() {
               const studentCount = students.filter((s) => s.branch === b.name).length;
               const adminCount = branchAdmins.filter((a) => a.branchName === b.name).length;
 
-              return (
+              const handleSwitchAccount = async (adm: BranchAdminItem) => {
+    if (impersonatingId) return;
+    if (adm.email.toLowerCase() === currentUser.email.toLowerCase()) {
+      setSuccessToast(`Akun ${adm.fullName} sedang aktif digunakan.`);
+      setTimeout(() => setSuccessToast(null), 2500);
+      return;
+    }
+
+    setImpersonatingId(adm.id);
+    try {
+      const updatedSession = await updateSession({ impersonateUserId: adm.id });
+      const switchedEmail = updatedSession?.user?.email?.toLowerCase().trim();
+
+      if (switchedEmail === adm.email.toLowerCase().trim()) {
+        syncLoggedUserCache({
+          id: adm.id,
+          name: adm.fullName,
+          email: adm.email,
+          role: adm.role,
+          branchName: adm.branchName,
+          avatarUrl: adm.avatarUrl || "",
+        });
+        setSuccessToast(`Masuk langsung ke akun ${adm.fullName}...`);
+        window.location.href = "/dashboard";
+        return;
+      }
+
+      setSuccessToast("Gagal beralih akun. Pastikan Anda login sebagai Super Admin aktif.");
+    } catch (err) {
+      console.error("Error switching account:", err);
+      setSuccessToast("Terjadi kesalahan saat beralih ke akun cabang.");
+    } finally {
+      setImpersonatingId(null);
+      setTimeout(() => setSuccessToast(null), 3500);
+    }
+  };
+
+  return (
                 <div
                   key={b.id}
                   className="bg-white dark:bg-[#0f1a36] rounded-3xl p-6 border border-slate-200/80 dark:border-[#1d2d5a] shadow-xs space-y-4 hover:border-emerald-300 dark:hover:border-emerald-800 transition-all flex flex-col justify-between"
@@ -618,6 +700,28 @@ export default function CabangDanAdminPage() {
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchAccount(adm)}
+                    disabled={impersonatingId !== null}
+                    className={`p-1.5 rounded-lg transition-colors ${
+                      adm.email.toLowerCase() === currentUser.email.toLowerCase()
+                        ? "text-slate-300 dark:text-slate-600 cursor-not-allowed"
+                        : "text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                    }`}
+                    title={
+                      adm.email.toLowerCase() === currentUser.email.toLowerCase()
+                        ? "Akun sedang aktif"
+                        : `Masuk langsung ke akun ${adm.fullName}`
+                    }
+                    aria-label={`Masuk langsung ke akun ${adm.fullName}`}
+                  >
+                    {impersonatingId === adm.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                    ) : (
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 </div>
               </div>
             ))}
@@ -727,7 +831,44 @@ export default function CabangDanAdminPage() {
                     { key: "MEMBACA", label: "Les Membaca", emoji: "📖" },
                   ].map((prog) => {
                     const isChecked = branchForm.programs.includes(prog.key);
-                    return (
+                    const handleSwitchAccount = async (adm: BranchAdminItem) => {
+    if (impersonatingId) return;
+    if (adm.email.toLowerCase() === currentUser.email.toLowerCase()) {
+      setSuccessToast(`Akun ${adm.fullName} sedang aktif digunakan.`);
+      setTimeout(() => setSuccessToast(null), 2500);
+      return;
+    }
+
+    setImpersonatingId(adm.id);
+    try {
+      const updatedSession = await updateSession({ impersonateUserId: adm.id });
+      const switchedEmail = updatedSession?.user?.email?.toLowerCase().trim();
+
+      if (switchedEmail === adm.email.toLowerCase().trim()) {
+        syncLoggedUserCache({
+          id: adm.id,
+          name: adm.fullName,
+          email: adm.email,
+          role: adm.role,
+          branchName: adm.branchName,
+          avatarUrl: adm.avatarUrl || "",
+        });
+        setSuccessToast(`Masuk langsung ke akun ${adm.fullName}...`);
+        window.location.href = "/dashboard";
+        return;
+      }
+
+      setSuccessToast("Gagal beralih akun. Pastikan Anda login sebagai Super Admin aktif.");
+    } catch (err) {
+      console.error("Error switching account:", err);
+      setSuccessToast("Terjadi kesalahan saat beralih ke akun cabang.");
+    } finally {
+      setImpersonatingId(null);
+      setTimeout(() => setSuccessToast(null), 3500);
+    }
+  };
+
+  return (
                       <button
                         key={prog.key}
                         type="button"

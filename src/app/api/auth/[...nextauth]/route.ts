@@ -124,9 +124,11 @@ export const authOptions: NextAuthOptions = {
       }
       return true;
     },
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id;
+        token.name = user.name;
+        token.email = user.email;
         token.role = (user as any).role;
         token.branchName = (user as any).branchName;
         const img = (user as any).image || (user as any).avatarUrl;
@@ -137,13 +139,92 @@ export const authOptions: NextAuthOptions = {
           token.picture = null;
         }
       }
+
+      if (trigger === "update" && session) {
+        const originalActor = (token as any).impersonatedBy;
+        const actorId = originalActor?.id || token.id;
+        const actorEmail = (originalActor?.email || token.email || "")
+          .toString()
+          .toLowerCase()
+          .trim();
+        const isActorSuperAdminClaim =
+          originalActor?.role === "SUPER_ADMIN" ||
+          (!originalActor &&
+            (token.role === "SUPER_ADMIN" ||
+              actorEmail === "wahyudinhafiz123@gmail.com"));
+
+        if (session.stopImpersonation && originalActor) {
+          token.id = originalActor.id;
+          token.name = originalActor.name;
+          token.email = originalActor.email;
+          token.role = originalActor.role;
+          token.branchName = originalActor.branchName;
+          token.picture = originalActor.picture ?? null;
+          delete (token as any).impersonatedBy;
+        } else if (session.impersonateUserId && isActorSuperAdminClaim) {
+          // Verify in DB that the real actor is an active SUPER_ADMIN
+          const actorUser = actorId
+            ? await prisma.user.findUnique({ where: { id: String(actorId) } })
+            : actorEmail
+            ? await prisma.user.findUnique({ where: { email: actorEmail } })
+            : null;
+
+          if (actorUser && actorUser.role === "SUPER_ADMIN" && actorUser.status === "ACTIVE") {
+            const targetUser = await prisma.user.findUnique({
+              where: { id: String(session.impersonateUserId) },
+              include: { branch: true },
+            });
+
+            if (targetUser) {
+              if (targetUser.id === actorUser.id && originalActor) {
+                token.id = originalActor.id;
+                token.name = originalActor.name;
+                token.email = originalActor.email;
+                token.role = originalActor.role;
+                token.branchName = originalActor.branchName;
+                token.picture = originalActor.picture ?? null;
+                delete (token as any).impersonatedBy;
+              } else if (targetUser.id !== token.id) {
+                if (!originalActor) {
+                  (token as any).impersonatedBy = {
+                    id: token.id,
+                    name: token.name,
+                    email: token.email,
+                    role: token.role,
+                    branchName: token.branchName,
+                    picture: token.picture ?? null,
+                  };
+                }
+
+                const safeTargetAvatar =
+                  targetUser.avatarUrl &&
+                  !targetUser.avatarUrl.startsWith("data:") &&
+                  targetUser.avatarUrl.length < 500
+                    ? targetUser.avatarUrl
+                    : null;
+
+                token.id = targetUser.id;
+                token.name = targetUser.fullName;
+                token.email = targetUser.email;
+                token.role = targetUser.role;
+                token.branchName = targetUser.branch?.branchName || "Semua Cabang (Pusat)";
+                token.picture = safeTargetAvatar;
+              }
+            }
+          }
+        }
+      }
+
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
+        session.user.name = (token.name as string) || session.user.name;
+        session.user.email = (token.email as string) || session.user.email;
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
         (session.user as any).branchName = token.branchName;
+        (session.user as any).impersonatedBy = (token as any).impersonatedBy || null;
         session.user.image = (token.picture as string) || null;
 
         if (!token.role && session.user.email) {

@@ -3,6 +3,15 @@
 import { useSession } from "next-auth/react";
 import { CURRENT_USER } from "@/lib/mock-data";
 
+export interface ImpersonatorInfo {
+  id?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+  branchName?: string;
+  picture?: string | null;
+}
+
 export interface CurrentUserInfo {
   id?: string;
   name: string;
@@ -15,7 +24,56 @@ export interface CurrentUserInfo {
   isBranchAssistant: boolean;
   isTutor: boolean;
   allowedBranch: string | null;
+  impersonatedBy: ImpersonatorInfo | null;
   canAccess: (pathname: string) => boolean;
+}
+
+/** Syncs localStorage mf_logged_user cache when switching or restoring accounts. */
+export function syncLoggedUserCache(user: {
+  id?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+  branchName?: string;
+  avatarUrl?: string;
+} | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!user) {
+      localStorage.removeItem("mf_logged_user");
+      return;
+    }
+    localStorage.setItem(
+      "mf_logged_user",
+      JSON.stringify({
+        id: user.id,
+        name: user.name || "",
+        email: user.email || "",
+        role: user.role || "",
+        branchName: user.branchName || "",
+        avatarUrl: user.avatarUrl || "",
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** Ends impersonation session, restores Super Admin cache, and navigates back to /dashboard/cabang. */
+export async function exitImpersonationToSuperAdmin(
+  impersonatedBy: ImpersonatorInfo,
+  updateSession: (data?: any) => Promise<any>
+) {
+  await updateSession({ stopImpersonation: true });
+  syncLoggedUserCache({
+    id: impersonatedBy.id,
+    name: impersonatedBy.name,
+    email: impersonatedBy.email,
+    role: "Super Admin",
+    branchName: impersonatedBy.branchName || "Semua Cabang (Pusat)",
+    avatarUrl: impersonatedBy.picture || "",
+  });
+  window.location.href = "/dashboard/cabang";
 }
 
 export function useCurrentUser(): CurrentUserInfo {
@@ -29,6 +87,14 @@ export function useCurrentUser(): CurrentUserInfo {
     try {
       const saved = localStorage.getItem("mf_logged_user");
       if (saved) localUser = JSON.parse(saved);
+      // Prevent stale localStorage from a different account overriding an active NextAuth session
+      if (
+        session?.user?.email &&
+        localUser?.email &&
+        localUser.email.toLowerCase().trim() !== session.user.email.toLowerCase().trim()
+      ) {
+        localUser = null;
+      }
       if (localUser?.avatarUrl) adminAvatar = localUser.avatarUrl;
 
       const currentEmail = session?.user?.email || localUser?.email || CURRENT_USER.email;
@@ -169,7 +235,7 @@ export function useCurrentUser(): CurrentUserInfo {
   };
 
   return {
-    id: (session?.user as any)?.id,
+    id: (session?.user as any)?.id || localUser?.id,
     name: rawName,
     email: rawEmail,
     role: isSuperAdmin
@@ -188,6 +254,7 @@ export function useCurrentUser(): CurrentUserInfo {
     isBranchAssistant,
     isTutor,
     allowedBranch,
+    impersonatedBy: (session?.user as any)?.impersonatedBy || null,
     canAccess,
   };
 }
