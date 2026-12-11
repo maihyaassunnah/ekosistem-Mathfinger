@@ -3,28 +3,28 @@ import crypto from "crypto";
 
 /** Converts inline data:image/... URLs into lightweight, device-cacheable proxy URLs. */
 export function toCachedMediaUrl(
-  kind: "avatar" | "signature",
+  kind: "avatar" | "signature" | "kop-logo",
   entityId: string,
   rawUrl: string | null | undefined,
-  updatedAt?: Date | null
+  _updatedAt?: Date | null
 ): string {
   if (!rawUrl) return "";
   if (!rawUrl.startsWith("data:")) return rawUrl;
-  const version = updatedAt ? updatedAt.getTime() : 1;
-  return kind === "avatar"
-    ? `/api/admins/${entityId}/avatar?v=${version}`
-    : `/api/branches/${entityId}/signature?v=${version}`;
+  const version = crypto.createHash("sha1").update(rawUrl).digest("hex").slice(0, 12);
+  if (kind === "avatar") return `/api/admins/${entityId}/avatar?v=${version}`;
+  if (kind === "kop-logo") return `/api/branches/${entityId}/kop-logo?v=${version}`;
+  return `/api/branches/${entityId}/signature?v=${version}`;
 }
 
 /** Detects whether an incoming URL is already a proxy URL so PUT won't overwrite stored image bytes. */
 export function isCachedMediaProxyUrl(
   url: unknown,
-  kind: "avatar" | "signature"
+  kind: "avatar" | "signature" | "kop-logo"
 ): boolean {
   if (typeof url !== "string") return false;
-  return kind === "avatar"
-    ? url.startsWith("/api/admins/") && url.includes("/avatar")
-    : url.startsWith("/api/branches/") && url.includes("/signature");
+  if (kind === "avatar") return url.startsWith("/api/admins/") && url.includes("/avatar");
+  if (kind === "kop-logo") return url.startsWith("/api/branches/") && url.includes("/kop-logo");
+  return url.startsWith("/api/branches/") && url.includes("/signature");
 }
 
 /**

@@ -14,9 +14,15 @@ import {
   CheckSquare,
   Square,
   Users,
+  FileBadge2,
 } from "lucide-react";
 import TopStatusBar from "@/components/dashboard/TopStatusBar";
 import CustomSelect from "@/components/ui/CustomSelect";
+import KopRaporHeader, {
+  resolveBranchKopInfo,
+  matchBranchByName,
+} from "@/components/dashboard/KopRaporHeader";
+import KopRaporSettingsModal from "@/components/dashboard/KopRaporSettingsModal";
 import { useAppStore } from "@/lib/store";
 import { StudentItem } from "@/lib/mock-data";
 import { useCurrentUser } from "@/lib/useCurrentUser";
@@ -55,10 +61,11 @@ const MONTH_LABELS: Record<string, string> = {
 export default function RaporPage() {
   const { students, classes, attendances, grades, journals, behaviors, branches, branchAdmins } =
     useAppStore();
-  const { isSuperAdmin, allowedBranch } = useCurrentUser();
+  const { isSuperAdmin, isBranchAdmin, allowedBranch } = useCurrentUser();
 
   const [selectedBranch, setSelectedBranch] = useState<string>("Singkut");
   const effectiveBranch = allowedBranch || selectedBranch;
+  const [isKopModalOpen, setIsKopModalOpen] = useState(false);
 
   const scopedStudents = useMemo(() => {
     const list = effectiveBranch ? students.filter((s) => s.branch === effectiveBranch) : students;
@@ -180,39 +187,21 @@ export default function RaporPage() {
     return parts.length > 0 ? parts.join(" ") : "Semua Periode";
   }, [filterDay, filterStartMonth, filterEndMonth, filterYear]);
 
-  const reportHeaderDate = useMemo(() => {
-    if (
-      filterDay !== "ALL" &&
-      filterStartMonth !== "ALL" &&
-      filterStartMonth === filterEndMonth &&
-      filterYear !== "ALL"
-    ) {
-      return `${Number(filterDay)} ${MONTH_LABELS[filterStartMonth] || filterStartMonth} ${filterYear}`;
-    }
-    return new Date().toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
-  }, [filterDay, filterStartMonth, filterEndMonth, filterYear]);
-
   // Resolve branch tutor name & signature dynamically from branch settings or branch admin accounts
   const resolveBranchTutorInfo = useCallback(
     (studentBranch?: string) => {
       const targetBranchName = (studentBranch || effectiveBranch || "").trim();
-      const matchedBranch = branches.find(
-        (b) => b.name?.toLowerCase() === targetBranchName.toLowerCase()
-      );
+      const matchedBranch = matchBranchByName(branches, targetBranchName);
       const matchedAdmin =
         branchAdmins.find(
           (a) =>
-            a.branchName?.toLowerCase() === targetBranchName.toLowerCase() &&
+            a.branchName?.toLowerCase() === (matchedBranch?.name || targetBranchName).toLowerCase() &&
             a.status === "Aktif" &&
             a.role === "Admin Cabang"
         ) ||
         branchAdmins.find(
           (a) =>
-            a.branchName?.toLowerCase() === targetBranchName.toLowerCase() &&
+            a.branchName?.toLowerCase() === (matchedBranch?.name || targetBranchName).toLowerCase() &&
             a.status === "Aktif"
         );
 
@@ -360,48 +349,31 @@ export default function RaporPage() {
 
   const handleShareWA = () => {
     if (!activeStudent || !activeReportData) return;
+    const kopInfo = resolveBranchKopInfo(branches, activeStudent.branch || effectiveBranch);
     const presensiText =
       activeReportData.attendance.total > 0
         ? `${activeReportData.attendance.percentage}%`
         : "-";
-    const msg = `Halo Ayah/Bunda ${activeStudent.parentName || activeStudent.name}, berikut ringkasan Rapor Digital Ananda *${activeStudent.name}* (Periode: ${periodLabel}) di Math Fingers: Presensi ${presensiText}, Skor Rata-rata: ${activeReportData.averageScore}.`;
+    const msg = `Halo Ayah/Bunda ${activeStudent.parentName || activeStudent.name}, berikut ringkasan Rapor Digital Ananda *${activeStudent.name}* (Periode: ${periodLabel}) di *${kopInfo.name}*: Presensi ${presensiText}, Skor Rata-rata: ${activeReportData.averageScore}.`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   };
 
   const renderReportDocument = (student: StudentItem, keyId?: string) => {
     const data = getStudentReportData(student);
+    const kopInfo = resolveBranchKopInfo(branches, student.branch || effectiveBranch);
     return (
       <div
         key={keyId}
         className="print-student-card w-full max-w-[760px] bg-white text-slate-900 rounded-[24px] sm:rounded-[30px] shadow-2xl p-5 sm:p-8 space-y-5 sm:space-y-6"
       >
-        {/* 1. Header Box */}
-        <div className="rapor-keep-together bg-gradient-to-r from-emerald-600 to-teal-600 rounded-2xl p-5 sm:p-6 text-white shadow-xs flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-emerald-200" />
-              <h2 className="text-xl sm:text-2xl font-black tracking-wider uppercase">
-                MATH FINGERS
-              </h2>
-            </div>
-            <p className="text-xs sm:text-sm text-emerald-100 font-medium">
-              Berhitung Cepat & Akurat Tanpa Alat
-            </p>
-            <div className="pt-1">
-              <span className="inline-block px-3 py-0.5 rounded-full bg-white/20 text-white text-[10px] sm:text-xs font-semibold">
-                Periode: {periodLabel}
-              </span>
-            </div>
-          </div>
+        {/* 1. Official Dynamic Branch KOP Header */}
+        <KopRaporHeader kop={kopInfo} />
 
-          <div className="sm:text-right print:text-right space-y-1.5 flex flex-col sm:items-end print:items-end">
-            <span className="inline-block px-3 py-1 rounded-md bg-[#0a1128] text-sky-200 text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase shadow-2xs">
-              RAPOR DIGITAL
-            </span>
-            <div className="text-xs sm:text-sm font-bold text-white tracking-wide">
-              {reportHeaderDate}
-            </div>
-          </div>
+        {/* Rapor Title Strip */}
+        <div className="rapor-keep-together flex items-center justify-center text-center px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
+          <span className="text-xs sm:text-sm font-black tracking-wide text-emerald-900 text-center">
+            Raport Perkembangan Belajar Siswa
+          </span>
         </div>
 
         {/* 2. INFORMASI SISWA */}
@@ -456,29 +428,33 @@ export default function RaporPage() {
           </div>
         </div>
 
-        {/* 3. Dua Kartu Metrik Side-by-Side */}
-        <div className="rapor-keep-together grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4">
-          <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-center space-y-0.5">
-            <div className="text-[10px] sm:text-[11px] font-extrabold uppercase text-emerald-700 tracking-wider">
+        {/* 3. Dua Kartu Metrik Side-by-Side (Ringkas 2 Baris, Warna Hijau Solid Seragam) */}
+        <div className="rapor-keep-together grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-2.5 sm:gap-3 print:gap-3">
+          <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+            <div className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider">
               PERSENTASE PRESENSI
             </div>
-            <div className="text-3xl sm:text-4xl font-black text-emerald-600 my-1">
-              {data.attendance.total > 0 ? `${data.attendance.percentage}%` : "-"}
-            </div>
-            <div className="text-xs text-slate-500 font-medium">
-              {data.attendance.present} dari {data.attendance.total} Sesi Hadir
+            <div className="flex items-center justify-center gap-2 mt-1">
+              <span className="px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white text-base sm:text-lg font-black leading-tight whitespace-nowrap">
+                {data.attendance.total > 0 ? `${data.attendance.percentage}%` : "-"}
+              </span>
+              <span className="text-[11px] font-semibold text-emerald-900/80 whitespace-nowrap">
+                {data.attendance.present} dari {data.attendance.total} Sesi Hadir
+              </span>
             </div>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#fffbeb] border border-[#fde68a] text-center space-y-0.5">
-            <div className="text-[10px] sm:text-[11px] font-extrabold uppercase text-[#b45309] tracking-wider">
+          <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+            <div className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider">
               SKOR RATA-RATA UJI
             </div>
-            <div className="text-3xl sm:text-4xl font-black text-[#d97706] my-1">
-              {data.averageScore === "0" ? "N/A" : data.averageScore}
-            </div>
-            <div className="text-xs text-slate-500 font-medium">
-              {data.grades.length} Sesi Evaluasi
+            <div className="flex items-center justify-center gap-2 mt-1">
+              <span className="px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white text-base sm:text-lg font-black leading-tight whitespace-nowrap">
+                {data.averageScore === "0" ? "N/A" : data.averageScore}
+              </span>
+              <span className="text-[11px] font-semibold text-emerald-900/80 whitespace-nowrap">
+                {data.grades.length} Sesi Evaluasi
+              </span>
             </div>
           </div>
         </div>
@@ -633,7 +609,7 @@ export default function RaporPage() {
 
             <div className="text-center flex flex-col justify-between">
               <div className="text-xs text-slate-600 font-medium mb-1">
-                Pengajar / Tutor Math Fingers
+                Pengajar / Tutor Cabang {kopInfo.branchName}
               </div>
               <div className="h-16 flex items-center justify-center">
                 {data.tutorInfo.signatureUrl ? (
@@ -656,7 +632,7 @@ export default function RaporPage() {
           </div>
 
           <div className="pt-4 border-t border-slate-100 text-center text-[10px] text-slate-400 italic">
-            Math Fingers - Berhitung Cepat & Akurat Tanpa Alat. Dokumen Rapor Resmi Math Fingers Digital.
+            {kopInfo.name} {kopInfo.subtitle ? `- ${kopInfo.subtitle}` : ""}. Dokumen Rapor Resmi Digital.
           </div>
         </div>
       </div>
@@ -790,9 +766,10 @@ export default function RaporPage() {
       )}
 
       {/* Control Banner: Responsive Mobile & Desktop Layout */}
-      <div className="no-print space-y-4 bg-white dark:bg-[#0f1a36] p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-[#1d2d5a] shadow-xs">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="space-y-1">
+      <div className="no-print space-y-3.5 bg-white dark:bg-[#0f1a36] p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-[#1d2d5a] shadow-xs">
+        {/* Band 1: Title & KOP Settings */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/60 text-[10px] font-black uppercase tracking-wider shrink-0">
                 Rapor Resmi
@@ -806,97 +783,107 @@ export default function RaporPage() {
             </p>
           </div>
 
-          {/* Student/Class Dropdowns + Action Buttons */}
-          <div className="flex flex-col gap-2.5 w-full xl:w-auto">
-            {/* Row 1: Class & Student Selectors */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2">
-              <CustomSelect
-                value={selectedClass}
-                onChange={(val) => {
-                  setSelectedClass(val);
-                  const firstInClass = scopedStudents.find(
-                    (s) => val === "ALL" || s.className === val
-                  );
-                  if (firstInClass) setSelectedStudentId(firstInClass.id);
-                }}
-                size="md"
-                className="w-full lg:w-auto lg:min-w-[165px]"
-                options={[
-                  { value: "ALL", label: "Semua Kelas" },
-                  ...scopedClasses.map((c) => ({
-                    value: c.name,
-                    label: `${c.name} (${c.branch})`,
-                  })),
-                ]}
-              />
+          {(isSuperAdmin || isBranchAdmin) && (
+            <button
+              type="button"
+              onClick={() => setIsKopModalOpen(true)}
+              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+              title="Atur Logo, Nama Bimbel, Alamat & Akun Sosmed KOP Rapor Cabang"
+            >
+              <FileBadge2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Atur KOP Rapor</span>
+            </button>
+          )}
+        </div>
 
-              <CustomSelect
-                value={activeStudent?.id || ""}
-                onChange={setSelectedStudentId}
-                size="md"
-                className="w-full lg:w-auto lg:min-w-[230px]"
-                options={
-                  classFilteredStudents.length > 0
-                    ? classFilteredStudents.map((s) => ({
-                        value: s.id,
-                        label: `${s.name} (${s.className})`,
-                      }))
-                    : [{ value: "", label: "-- Belum ada siswa --" }]
-                }
-              />
-            </div>
+        {/* Band 2: Student/Class Dropdowns + Primary Print/Share Actions */}
+        <div className="pt-3 border-t border-slate-100 dark:border-[#1d2d5a] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2 lg:flex-1 min-w-0">
+            <CustomSelect
+              value={selectedClass}
+              onChange={(val) => {
+                setSelectedClass(val);
+                const firstInClass = scopedStudents.find(
+                  (s) => val === "ALL" || s.className === val
+                );
+                if (firstInClass) setSelectedStudentId(firstInClass.id);
+              }}
+              size="md"
+              className="w-full lg:w-44 shrink-0"
+              options={[
+                { value: "ALL", label: "Semua Kelas" },
+                ...scopedClasses.map((c) => ({
+                  value: c.name,
+                  label: `${c.name} (${c.branch})`,
+                })),
+              ]}
+            />
 
-            {/* Row 2: Action Buttons */}
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap lg:justify-end items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPreviewModalOpen(true)}
-                disabled={!activeStudent}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-[#1d2d5a] bg-white dark:bg-[#0f1a36] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Eye className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Preview Full</span>
-              </button>
+            <CustomSelect
+              value={activeStudent?.id || ""}
+              onChange={setSelectedStudentId}
+              size="md"
+              className="w-full lg:w-64 lg:max-w-xs"
+              options={
+                classFilteredStudents.length > 0
+                  ? classFilteredStudents.map((s) => ({
+                      value: s.id,
+                      label: `${s.name} (${s.className})`,
+                    }))
+                  : [{ value: "", label: "-- Belum ada siswa --" }]
+              }
+            />
+          </div>
 
-              <button
-                type="button"
-                onClick={handlePrint}
-                disabled={!activeStudent}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span>Unduh / Cetak PDF</span>
-              </button>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsPreviewModalOpen(true)}
+              disabled={!activeStudent}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-[#1d2d5a] bg-white dark:bg-[#0f1a36] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Preview Full</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={handleOpenBulkModal}
-                disabled={bulkClassOptions.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Cetak rapor sekaligus berdasarkan kelas pada cabang ini"
-              >
-                <Layers className="w-3.5 h-3.5 shrink-0" />
-                <span>Cetak Per Kelas</span>
-              </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              disabled={!activeStudent}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>Unduh / Cetak PDF</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={handleShareWA}
-                disabled={!activeStudent}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-[#1d2d5a] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Share2 className="w-3.5 h-3.5 shrink-0" />
-                <span>WhatsApp</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleOpenBulkModal}
+              disabled={bulkClassOptions.length === 0}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+              title="Cetak rapor sekaligus berdasarkan kelas pada cabang ini"
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>Cetak Per Kelas</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareWA}
+              disabled={!activeStudent}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-[#1d2d5a] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>WhatsApp</span>
+            </button>
           </div>
         </div>
 
-        {/* Date Filter Bar: Hari / Rentang Bulan / Tahun (Clean mobile grid) */}
-        <div className="pt-3 border-t border-slate-100 dark:border-[#1d2d5a] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+        {/* Band 3: Date Filter Bar: Hari / Rentang Bulan / Tahun */}
+        <div className="pt-3 border-t border-slate-100 dark:border-[#1d2d5a] flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">
             <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Filter Tanggal Cetak Rapor (Hari / Rentang Bulan / Tahun):</span>
+            <span>Filter Tanggal Cetak Rapor:</span>
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -904,7 +891,7 @@ export default function RaporPage() {
               value={filterDay}
               onChange={setFilterDay}
               size="sm"
-              className="w-full sm:w-auto sm:min-w-[125px]"
+              className="w-full sm:w-32"
               options={dayOptions}
             />
 
@@ -912,7 +899,7 @@ export default function RaporPage() {
               value={filterYear}
               onChange={setFilterYear}
               size="sm"
-              className="w-full sm:w-auto sm:min-w-[125px]"
+              className="w-full sm:w-32"
               options={yearOptions}
             />
 
@@ -926,7 +913,7 @@ export default function RaporPage() {
                   }
                 }}
                 size="sm"
-                className="w-full sm:w-auto sm:min-w-[145px]"
+                className="w-full sm:w-36"
                 options={MONTH_OPTIONS.map((opt) =>
                   opt.value === "ALL"
                     ? { value: "ALL", label: "Dari: Semua" }
@@ -943,7 +930,7 @@ export default function RaporPage() {
                   }
                 }}
                 size="sm"
-                className="w-full sm:w-auto sm:min-w-[155px]"
+                className="w-full sm:w-40"
                 options={MONTH_OPTIONS.map((opt) =>
                   opt.value === "ALL"
                     ? { value: "ALL", label: "Sampai: Semua" }
@@ -961,7 +948,7 @@ export default function RaporPage() {
                   setFilterEndMonth("ALL");
                   setFilterYear("ALL");
                 }}
-                className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 title="Reset Filter Tanggal"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1156,6 +1143,14 @@ export default function RaporPage() {
             </div>
           </div>
         </div>
+      )}
+      {/* Modal: Pengaturan KOP Rapor Resmi Per Cabang (Admin Cabang & Super Admin) */}
+      {(isSuperAdmin || isBranchAdmin) && (
+        <KopRaporSettingsModal
+          isOpen={isKopModalOpen}
+          onClose={() => setIsKopModalOpen(false)}
+          defaultBranchName={effectiveBranch}
+        />
       )}
     </div>
   );

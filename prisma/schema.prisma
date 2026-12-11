@@ -118,6 +118,13 @@ model BranchSetting {
   accountHolder String?  @map("account_holder")
   adminName     String?  @map("admin_name")
   signatureUrl  String?  @map("signature_url") @db.Text
+  // Official Report Card Letterhead (KOP Rapor Resmi Per Cabang)
+  kopLogoUrl    String?  @map("kop_logo_url") @db.Text
+  kopName       String?  @map("kop_name")
+  kopSubtitle   String?  @map("kop_subtitle")
+  kopAddress    String?  @map("kop_address") @db.Text
+  kopPhone      String?  @map("kop_phone")
+  kopSocial     String?  @map("kop_social") @db.Text
   // GPS & QR Presensi Cabang
   latitude      Float?
   longitude     Float?

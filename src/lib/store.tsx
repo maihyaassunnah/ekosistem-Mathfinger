@@ -275,6 +275,7 @@ interface AppStoreContextType {
   branches: BranchItem[];
   addBranch: (branch: Omit<BranchItem, "id" | "activeStudents" | "adminCount" | "monthlyRevenue">) => void;
   updateBranch: (id: string, updated: Partial<BranchItem>) => void;
+  patchBranchLocal: (savedBranch: Partial<BranchItem> & { id: string }) => void;
   deleteBranch: (id: string) => void;
   refreshData: (includeWebsite?: boolean) => Promise<void>;
 
@@ -9313,6 +9314,19 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       .catch((err) => console.error("Error updating branch in PostgreSQL:", err));
   };
 
+  const patchBranchLocal = useCallback(
+    (savedBranch: Partial<BranchItem> & { id: string }) => {
+      setBranches((prev) => {
+        const updatedList = prev.map((b) =>
+          b.id === savedBranch.id ? { ...b, ...savedBranch } : b
+        );
+        save("mf_branches", updatedList);
+        return updatedList;
+      });
+    },
+    [save]
+  );
+
   const deleteBranch = (id: string) => {
     setBranches((prev) => {
       const filtered = prev.filter((b) => b.id !== id);
@@ -10846,6 +10860,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         branches,
         addBranch,
         updateBranch,
+        patchBranchLocal,
         deleteBranch,
         refreshData: fetchAllLiveData,
         branchAdmins,

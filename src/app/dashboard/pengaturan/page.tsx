@@ -21,10 +21,12 @@ import {
   RotateCcw,
   Check,
   Sparkles,
+  FileBadge2,
 } from "lucide-react";
 import { useCurrentUser } from "@/lib/useCurrentUser";
 import { useAppStore } from "@/lib/store";
 import { compressImageFileToDataUrl } from "@/lib/image-compress";
+import KopRaporSettingsModal from "@/components/dashboard/KopRaporSettingsModal";
 
 export default function PengaturanPage() {
   const currentUser = useCurrentUser();
@@ -65,6 +67,7 @@ export default function PengaturanPage() {
   const [branchAccountHolder, setBranchAccountHolder] = useState("");
   const [branchAdminName, setBranchAdminName] = useState("");
   const [branchSignatureUrl, setBranchSignatureUrl] = useState("");
+  const [isKopModalOpen, setIsKopModalOpen] = useState(false);
   const [isSavingBranch, setIsSavingBranch] = useState(false);
   const [branchAlert, setBranchAlert] = useState<{
     type: "success" | "error";
@@ -569,11 +572,21 @@ export default function PengaturanPage() {
               Atur rekening pembayaran SPP, nama admin cabang, dan tanda tangan digital untuk masing-masing cabang.
             </p>
           </div>
-          {isSuperAdmin && (
-            <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 w-fit">
-              👑 Super Admin Control
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isSuperAdmin && (
+              <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 w-fit">
+                👑 Super Admin Control
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsKopModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold cursor-pointer transition-colors"
+            >
+              <FileBadge2 className="w-3.5 h-3.5" />
+              <span>Atur KOP Rapor Cabang</span>
+            </button>
+          </div>
         </div>
 
         {branchAlert && (
@@ -905,6 +918,11 @@ export default function PengaturanPage() {
           </div>
         </div>
       </div>
+      <KopRaporSettingsModal
+        isOpen={isKopModalOpen}
+        onClose={() => setIsKopModalOpen(false)}
+        defaultBranchName={activeBranch?.name}
+      />
     </div>
   );
 }

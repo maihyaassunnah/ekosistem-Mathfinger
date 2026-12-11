@@ -48,6 +48,12 @@ export interface BranchItem {
   accountHolder?: string;
   adminName?: string;
   signatureUrl?: string;
+  kopLogoUrl?: string | null;
+  kopName?: string | null;
+  kopSubtitle?: string | null;
+  kopAddress?: string | null;
+  kopPhone?: string | null;
+  kopSocial?: string | null;
   programs?: string[] | string;
 }
 
