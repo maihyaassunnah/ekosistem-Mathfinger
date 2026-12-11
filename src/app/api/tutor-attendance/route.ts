@@ -84,8 +84,13 @@ export async function GET(req: Request) {
     const userId = searchParams.get("userId");
     const sessionFilter = searchParams.get("session");
 
-    // Auto-scope for branch admin if branch query is ALL or missing
-    if ((!branch || branch === "ALL") && authUser?.role === "BRANCH_ADMIN" && authUser?.branchName) {
+    // Enforce strict branch isolation for BRANCH_ADMIN
+    if (
+      authUser?.role === "BRANCH_ADMIN" &&
+      authUser?.branchName &&
+      !authUser.branchName.toLowerCase().includes("pusat") &&
+      !authUser.branchName.toLowerCase().includes("semua")
+    ) {
       branch = authUser.branchName.replace(/^Cabang\s+/i, "").trim();
     }
 
@@ -161,7 +166,7 @@ export async function GET(req: Request) {
           },
         },
       },
-      orderBy: { attendanceDate: "desc" },
+      orderBy: [{ attendanceDate: "desc" }, { createdAt: "desc" }],
     });
 
     let formatted = records.map((r) => ({

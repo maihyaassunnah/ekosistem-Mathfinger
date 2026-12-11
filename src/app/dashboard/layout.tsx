@@ -109,27 +109,32 @@ export default function DashboardLayout({
 
         {/* Impersonation Banner when Super Admin is controlling a branch account */}
         {currentUser.impersonatedBy && (
-          <div className="no-print print:hidden bg-gradient-to-r from-amber-50 via-amber-100/80 to-emerald-50 dark:from-amber-950/70 dark:via-amber-900/40 dark:to-emerald-950/50 border-b border-amber-200 dark:border-amber-800/70 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30 text-xs">
-            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold">
-              <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
-                <ArrowLeftRight className="w-3.5 h-3.5" />
+          <div className="no-print print:hidden bg-gradient-to-r from-amber-50 via-amber-100/80 to-emerald-50 dark:from-amber-950/70 dark:via-amber-900/40 dark:to-emerald-950/50 border-b border-amber-200 dark:border-amber-800/70 px-3 sm:px-6 py-1.5 sm:py-2 flex items-center justify-between gap-2 shrink-0 z-30 text-[11px] sm:text-xs">
+            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold min-w-0 flex-1">
+              <span className="inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-md sm:rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
+                <ArrowLeftRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </span>
-              <span>
-                Mode Kontrol Akun: <strong>{currentUser.name}</strong> ({currentUser.role} • {currentUser.branchName})
+              <span className="truncate sm:whitespace-normal">
+                <span className="hidden sm:inline">Mode Kontrol Akun: </span>
+                <strong>{currentUser.name}</strong>{" "}
+                <span className="opacity-85">
+                  ({currentUser.role} • {currentUser.branchName})
+                </span>
               </span>
             </div>
             <button
               type="button"
               onClick={handleReturnToSuperAdmin}
               disabled={isReturningSuperAdmin}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] sm:text-[11px] shadow-xs transition-colors cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
             >
               {isReturningSuperAdmin ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin" />
               ) : (
-                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <ArrowLeftRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               )}
-              <span>{isReturningSuperAdmin ? "Mengembalikan..." : "Kembali ke Super Admin"}</span>
+              <span className="sm:hidden">{isReturningSuperAdmin ? "Keluar..." : "Super Admin"}</span>
+              <span className="hidden sm:inline">{isReturningSuperAdmin ? "Mengembalikan..." : "Kembali ke Super Admin"}</span>
             </button>
           </div>
         )}

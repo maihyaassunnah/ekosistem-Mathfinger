@@ -123,6 +123,34 @@ function calculateTimeMinus(timeStr: string, minutesToSubtract: string | number)
   return `${String(newH).padStart(2, "0")}:${String(newM).padStart(2, "0")}`;
 }
 
+function formatTutorRoleLabel(role: string): string {
+  switch (role) {
+    case "BRANCH_ASSISTANT":
+      return "Asisten Cabang";
+    case "BRANCH_ADMIN":
+      return "Admin Cabang";
+    case "SUPER_ADMIN":
+      return "Super Admin";
+    default:
+      return "Tutor";
+  }
+}
+
+function getStatusBadgeClasses(status: TutorAttendanceItem["status"]): string {
+  switch (status) {
+    case "HADIR":
+      return "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800";
+    case "TERLAMBAT":
+      return "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700";
+    case "IZIN":
+      return "bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800";
+    case "SAKIT":
+      return "bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800";
+    default:
+      return "bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800";
+  }
+}
+
 export default function PresensiTutorAdminPage() {
   const { isSuperAdmin, isBranchAdmin, allowedBranch, name: currentUserName } = useCurrentUser();
   const { branches, branchAdmins } = useAppStore();
@@ -171,8 +199,8 @@ export default function PresensiTutorAdminPage() {
   const [isSavingWorkTime, setIsSavingWorkTime] = useState(false);
   const [workTimeFeedback, setWorkTimeFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Rekap Filters
-  const [filterMonth, setFilterMonth] = useState<string>(new Date().toISOString().slice(0, 7)); // YYYY-MM
+  // Rekap Filters (default "" = Semua Bulan agar riwayat presensi terbaru langsung tampil)
+  const [filterMonth, setFilterMonth] = useState<string>("");
   const [filterDate, setFilterDate] = useState<string>("");
   const [filterRole, setFilterRole] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
@@ -275,10 +303,15 @@ export default function PresensiTutorAdminPage() {
   const fetchAttendances = async (isSilent = false) => {
     try {
       if (!isSilent) setIsRefreshing(true);
-      const url = `/api/tutor-attendance?branch=${encodeURIComponent(targetBranch)}${
-        filterDate ? `&date=${filterDate}` : `&month=${filterMonth}`
-      }`;
-      const res = await fetch(url);
+      const params = new URLSearchParams({ branch: targetBranch });
+      if (filterDate) {
+        params.set("date", filterDate);
+      } else if (filterMonth) {
+        params.set("month", filterMonth);
+      }
+      const res = await fetch(`/api/tutor-attendance?${params.toString()}`, {
+        cache: "no-store",
+      });
       if (res.ok) {
         const data = await res.json();
         setAttendances(data);
@@ -708,6 +741,51 @@ export default function PresensiTutorAdminPage() {
     printWindow.document.close();
   };
 
+  const monthFilterOptions = React.useMemo(() => {
+    const monthSet = new Set<string>();
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      monthSet.add(d.toISOString().slice(0, 7));
+    }
+    attendances.forEach((a) => {
+      if (a.date && a.date.length >= 7) monthSet.add(a.date.slice(0, 7));
+    });
+    if (filterMonth) monthSet.add(filterMonth);
+
+    const formatter = new Intl.DateTimeFormat("id-ID", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    const sorted = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    return [
+      { value: "", label: "Semua Bulan" },
+      ...sorted.map((ym) => {
+        const [y, m] = ym.split("-").map(Number);
+        const label =
+          !isNaN(y) && !isNaN(m)
+            ? formatter.format(new Date(Date.UTC(y, m - 1, 1)))
+            : ym;
+        return { value: ym, label };
+      }),
+    ];
+  }, [attendances, filterMonth]);
+
+  const sessionFilterOptions = React.useMemo(() => {
+    const defaults = ["Sesi Pagi", "Sesi Siang", "Sesi Sore", "Sesi Malam"];
+    const seen = new Set<string>(defaults);
+    attendances.forEach((a) => {
+      if (a.sessionName && a.sessionName.trim()) {
+        seen.add(a.sessionName.trim());
+      }
+    });
+    return [
+      { value: "ALL", label: "Semua Sesi" },
+      ...Array.from(seen).map((s) => ({ value: s, label: s })),
+    ];
+  }, [attendances]);
+
   // Filtered Attendances
   const filteredAttendances = attendances.filter((att) => {
     const matchSearch =
@@ -727,33 +805,34 @@ export default function PresensiTutorAdminPage() {
   const totalAlpha = filteredAttendances.filter((a) => a.status === "ALPHA").length;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto animate-in fade-in duration-300">
+    <div className="p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 max-w-7xl mx-auto animate-in fade-in duration-300">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-[#0f1a36] p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-[#1d2d5a] shadow-xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-              <QrCode className="w-5 h-5" />
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-white dark:bg-[#0f1a36] p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-[#1d2d5a] shadow-xs">
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0">
+              <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
                 Presensi & QR GPS Tutor
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Pengaturan titik lokasi GPS cabang, kode QR presensi, dan rekapitulasi kehadiran tutor.
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                Pengaturan titik lokasi GPS cabang, kode QR presensi, dan rekapitulasi kehadiran tutor & asisten.
               </p>
             </div>
           </div>
         </div>
 
         {/* Branch Selector (if Super Admin) */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 w-full md:w-auto shrink-0">
           {isSuperAdmin && (
-            <div className="w-48 sm:w-56">
+            <div className="w-full sm:w-56">
               <CustomSelect
                 value={selectedBranch}
                 onChange={setSelectedBranch}
                 size="md"
+                className="w-full"
                 options={[
                   { value: "Singkut", label: "Cabang Singkut" },
                   { value: "Tabir Timur", label: "Cabang Tabir Timur (Bangko)" },
@@ -765,27 +844,28 @@ export default function PresensiTutorAdminPage() {
             </div>
           )}
           {!isSuperAdmin && (
-            <span className="px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-black flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" />
-              Cabang {targetBranch}
+            <span className="w-full md:w-auto justify-center md:justify-start px-3.5 py-2 sm:py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-black flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Cabang {targetBranch}</span>
             </span>
           )}
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-[#1d2d5a] gap-2 sm:gap-4 overflow-x-auto pb-1">
+      <div className="grid grid-cols-2 sm:flex sm:border-b border-slate-200 dark:border-[#1d2d5a] gap-1.5 sm:gap-4 p-1 sm:p-0 bg-slate-100/90 dark:bg-[#0b1329] sm:bg-transparent sm:dark:bg-transparent rounded-2xl sm:rounded-none border sm:border-0 sm:border-b sm:pb-1">
         <button
           type="button"
           onClick={() => setActiveTab("SETTINGS_QR")}
-          className={`pb-3 px-3 font-extrabold text-xs sm:text-sm flex items-center gap-2 transition-all border-b-2 cursor-pointer ${
+          className={`py-2.5 sm:py-0 sm:pb-3 px-2.5 sm:px-3 font-extrabold text-xs sm:text-sm flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-all rounded-xl sm:rounded-none sm:border-b-2 cursor-pointer whitespace-nowrap ${
             activeTab === "SETTINGS_QR"
-              ? "border-emerald-600 text-emerald-600 dark:text-emerald-400"
-              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              ? "bg-white dark:bg-[#0f1a36] sm:bg-transparent sm:dark:bg-transparent text-emerald-600 dark:text-emerald-400 shadow-xs sm:shadow-none sm:border-emerald-600"
+              : "sm:border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
           }`}
         >
-          <Sliders className="w-4 h-4" />
-          <span>Pengaturan GPS & QR Code Cabang</span>
+          <Sliders className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="sm:hidden truncate">GPS & QR Cabang</span>
+          <span className="hidden sm:inline">Pengaturan GPS & QR Code Cabang</span>
         </button>
         <button
           type="button"
@@ -793,14 +873,15 @@ export default function PresensiTutorAdminPage() {
             setActiveTab("REKAP");
             fetchAttendances();
           }}
-          className={`pb-3 px-3 font-extrabold text-xs sm:text-sm flex items-center gap-2 transition-all border-b-2 cursor-pointer ${
+          className={`py-2.5 sm:py-0 sm:pb-3 px-2.5 sm:px-3 font-extrabold text-xs sm:text-sm flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition-all rounded-xl sm:rounded-none sm:border-b-2 cursor-pointer whitespace-nowrap ${
             activeTab === "REKAP"
-              ? "border-emerald-600 text-emerald-600 dark:text-emerald-400"
-              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              ? "bg-white dark:bg-[#0f1a36] sm:bg-transparent sm:dark:bg-transparent text-emerald-600 dark:text-emerald-400 shadow-xs sm:shadow-none sm:border-emerald-600"
+              : "sm:border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
           }`}
         >
-          <UserCheck className="w-4 h-4" />
-          <span>Rekap Kehadiran Tutor ({attendances.length})</span>
+          <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="sm:hidden truncate">Rekap ({attendances.length})</span>
+          <span className="hidden sm:inline">Rekap Kehadiran Tutor ({attendances.length})</span>
         </button>
       </div>
 
@@ -905,7 +986,7 @@ export default function PresensiTutorAdminPage() {
                   <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200">
                     Tempel URL Google Maps atau Format `Lat, Long`:
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={pasteInput}
@@ -1212,7 +1293,7 @@ export default function PresensiTutorAdminPage() {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => {
@@ -1220,19 +1301,19 @@ export default function PresensiTutorAdminPage() {
                           setIsCopyModalOpen(true);
                         }}
                         disabled={sessions.length === 0}
-                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                        className="px-3 py-2 sm:py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
                         title="Salin sesi hari ini ke hari lainnya"
                       >
-                        <Copy className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Salin ke Hari Lain</span>
+                        <Copy className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">Salin ke Hari Lain</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleAddSession(selectedDayKey)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="px-3 py-2 sm:py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                        <Plus className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span>Tambah Sesi</span>
                       </button>
 
@@ -1240,14 +1321,14 @@ export default function PresensiTutorAdminPage() {
                         type="button"
                         onClick={() => handleSaveWeeklySchedule()}
                         disabled={isSavingSchedule}
-                        className={`px-4 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
+                        className={`col-span-2 sm:col-span-1 px-4 py-2 sm:py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs ${
                           hasUnsavedSchedule
                             ? "bg-amber-500 hover:bg-amber-600 text-white animate-pulse"
                             : "bg-emerald-600 hover:bg-emerald-700 text-white"
                         }`}
                         title="Simpan pengaturan sesi ke database"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                         <span>{isSavingSchedule ? "Menyimpan..." : hasUnsavedSchedule ? "Simpan Jadwal *" : "Simpan Jadwal"}</span>
                       </button>
                     </div>
@@ -1306,9 +1387,9 @@ export default function PresensiTutorAdminPage() {
                           }`}
                         >
                           {/* Session Header */}
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <span className="w-6 h-6 rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-xs font-black flex items-center justify-center">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="w-6 h-6 rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-xs font-black flex items-center justify-center shrink-0">
                                 {idx + 1}
                               </span>
                               <input
@@ -1318,7 +1399,7 @@ export default function PresensiTutorAdminPage() {
                                   handleUpdateSession(selectedDayKey, idx, { name: e.target.value })
                                 }
                                 placeholder="Nama Sesi (contoh: Sesi Pagi)"
-                                className="px-2 py-1 text-xs font-black text-slate-900 dark:text-white bg-slate-50 dark:bg-[#0b1329] rounded-lg border border-slate-200 dark:border-slate-700 w-32 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+                                className="px-2 py-1 text-xs font-black text-slate-900 dark:text-white bg-slate-50 dark:bg-[#0b1329] rounded-lg border border-slate-200 dark:border-slate-700 w-full min-w-0 focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
                               />
                             </div>
 
@@ -1499,79 +1580,124 @@ export default function PresensiTutorAdminPage() {
       {activeTab === "REKAP" && (
         <div className="space-y-4">
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black">
-                <CheckCircle2 className="w-6 h-6" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+            <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black shrink-0">
+                <CheckCircle2 className="w-4 h-4 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">{totalHadir}</div>
-                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">Hadir Tepat Waktu</div>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
-                <Clock className="w-6 h-6" />
-              </div>
-              <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">{totalTerlambat}</div>
-                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">Terlambat Scan</div>
+              <div className="min-w-0">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-none">{totalHadir}</div>
+                <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 leading-tight">Hadir Tepat Waktu</div>
               </div>
             </div>
 
-            <div className="p-4 rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center font-black">
-                <Calendar className="w-6 h-6" />
+            <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black shrink-0">
+                <Clock className="w-4 h-4 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">{totalIzin}</div>
-                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">Izin / Sakit</div>
+              <div className="min-w-0">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-none">{totalTerlambat}</div>
+                <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 leading-tight">Terlambat Scan</div>
               </div>
             </div>
 
-            <div className="p-4 rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 flex items-center justify-center font-black">
-                <AlertTriangle className="w-6 h-6" />
+            <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center font-black shrink-0">
+                <Calendar className="w-4 h-4 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">{totalAlpha}</div>
-                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">Alpha / Terlewat</div>
+              <div className="min-w-0">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-none">{totalIzin}</div>
+                <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 leading-tight">Izin / Sakit</div>
+              </div>
+            </div>
+
+            <div className="p-3 sm:p-4 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0f1a36] border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex items-center gap-2.5 sm:gap-3.5">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 flex items-center justify-center font-black shrink-0">
+                <AlertTriangle className="w-4 h-4 sm:w-6 sm:h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-none">{totalAlpha}</div>
+                <div className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 mt-1 leading-tight">Alpha / Terlewat</div>
               </div>
             </div>
           </div>
 
           {/* Filters Bar */}
-          <div className="p-4 bg-white dark:bg-[#0f1a36] rounded-3xl border border-slate-200 dark:border-[#1d2d5a] shadow-xs flex flex-col sm:flex-row gap-3 items-center justify-between">
-            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-[#0b1329] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1d2d5a]">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <input
-                  type="month"
-                  value={filterMonth}
-                  onChange={(e) => {
-                    setFilterMonth(e.target.value);
-                    setFilterDate("");
-                  }}
-                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-white focus:outline-hidden"
-                />
+          <div className="p-3.5 sm:p-4 bg-white dark:bg-[#0f1a36] rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-[#1d2d5a] shadow-xs space-y-3">
+            {/* Top Toolbar Row: Search + Realtime Badge + Refresh */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-[11px] font-black text-emerald-700 dark:text-emerald-300 shadow-xs">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  </span>
+                  <span>Live Sync Realtime</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => fetchAttendances(false)}
+                  disabled={isRefreshing}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                  title="Muat Ulang Data Presensi"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+                  <span>{isRefreshing ? "Menyinkronkan..." : "Segarkan"}</span>
+                </button>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-[#0b1329] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1d2d5a]">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <div className="relative w-full lg:w-72">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Cari nama tutor / asisten..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0b1329] border border-slate-200 dark:border-[#1d2d5a] text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Filter Selects Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-2.5 w-full">
+              <CustomSelect
+                value={filterMonth}
+                onChange={(val) => {
+                  setFilterMonth(val);
+                  setFilterDate("");
+                }}
+                size="sm"
+                className="w-full"
+                options={monthFilterOptions}
+              />
+
+              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-[#0b1329] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#1d2d5a] min-h-[34px]">
+                <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <input
                   type="date"
                   value={filterDate}
                   onChange={(e) => setFilterDate(e.target.value)}
-                  placeholder="Filter Tanggal Tertentu"
-                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-white focus:outline-hidden"
+                  aria-label="Filter tanggal tertentu"
+                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-white focus:outline-hidden w-full min-w-0"
                 />
+                {filterDate && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterDate("")}
+                    className="text-[10px] font-black text-slate-400 hover:text-rose-500 px-1 cursor-pointer shrink-0"
+                    title="Reset tanggal"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
 
               <CustomSelect
                 value={filterRole}
                 onChange={setFilterRole}
                 size="sm"
+                className="w-full"
                 options={[
                   { value: "ALL", label: "Semua Peran" },
                   { value: "TUTOR", label: "Tutor" },
@@ -1584,6 +1710,7 @@ export default function PresensiTutorAdminPage() {
                 value={filterStatus}
                 onChange={setFilterStatus}
                 size="sm"
+                className="w-full"
                 options={[
                   { value: "ALL", label: "Semua Status" },
                   { value: "HADIR", label: "Hadir (Tepat Waktu)" },
@@ -1598,50 +1725,151 @@ export default function PresensiTutorAdminPage() {
                 value={filterSession}
                 onChange={setFilterSession}
                 size="sm"
-                options={[
-                  { value: "ALL", label: "Semua Sesi" },
-                  { value: "Sesi Pagi", label: "Sesi Pagi" },
-                  { value: "Sesi Siang", label: "Sesi Siang" },
-                  { value: "Sesi Sore", label: "Sesi Sore" },
-                  { value: "Sesi Malam", label: "Sesi Malam" },
-                ]}
-              />
-
-              {/* Live Realtime Indicator */}
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-[11px] font-black text-emerald-700 dark:text-emerald-300 shadow-xs">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span>Live Sync Realtime</span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => fetchAttendances(false)}
-                disabled={isRefreshing}
-                className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                title="Muat Ulang Data Presensi"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-                <span>{isRefreshing ? "Menyinkronkan..." : "Segarkan"}</span>
-              </button>
-            </div>
-
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Cari nama tutor..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0b1329] border border-slate-200 dark:border-[#1d2d5a] text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden"
+                className="w-full col-span-2 sm:col-span-1"
+                options={sessionFilterOptions}
               />
             </div>
           </div>
 
-          {/* Table */}
-          <div className="bg-white dark:bg-[#0f1a36] rounded-3xl border border-slate-200 dark:border-[#1d2d5a] shadow-xs overflow-hidden">
+          {/* Mobile Card View (< md) */}
+          <div className="md:hidden space-y-2.5">
+            {filteredAttendances.length > 0 ? (
+              filteredAttendances.map((att) => (
+                <div
+                  key={att.id}
+                  className="bg-white dark:bg-[#0f1a36] rounded-2xl border border-slate-200 dark:border-[#1d2d5a] p-3.5 shadow-xs space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {att.avatarUrl ? (
+                        <img
+                          src={att.avatarUrl}
+                          alt={att.tutorName}
+                          className="w-9 h-9 rounded-full object-cover shrink-0 border border-emerald-200 dark:border-emerald-800 shadow-2xs"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-black flex items-center justify-center text-sm shrink-0">
+                          {att.tutorName.charAt(0)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
+                          {att.tutorName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold truncate">
+                          {formatTutorRoleLabel(att.tutorRole)} • {att.branchName}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 shrink-0 ${getStatusBadgeClasses(
+                        att.status
+                      )}`}
+                    >
+                      <span>{att.status}</span>
+                      {att.status === "TERLAMBAT" && att.lateMinutes && att.lateMinutes > 0 ? (
+                        <span className="font-mono text-[9px] bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 px-1 rounded">
+                          +{att.lateMinutes}m
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#0b1329] border border-slate-100 dark:border-[#1d2d5a] text-xs">
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Tanggal</div>
+                      <div className="font-extrabold text-slate-800 dark:text-slate-200 mt-0.5">{att.date}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Sesi</div>
+                      <div className="mt-0.5">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 inline-block">
+                          {att.sessionName || "Sesi 1"}
+                        </span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Jam Masuk</div>
+                      <div className="font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">{att.checkInTime}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Jam Pulang</div>
+                      <div className="font-bold text-slate-700 dark:text-slate-300 mt-0.5">
+                        {att.checkOutTime || "-"}
+                        {att.earlyLeaveMinutes && att.earlyLeaveMinutes > 0 ? (
+                          <span className="ml-1 px-1 py-0.5 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">
+                            -{att.earlyLeaveMinutes}m
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <div className="min-w-0 flex-1">
+                      {att.distanceMeter !== null ? (
+                        <span
+                          className={`inline-flex items-center gap-1 font-bold ${
+                            att.isLocationValid
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-rose-600 dark:text-rose-400"
+                          }`}
+                        >
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          <span>Jarak GPS: {att.distanceMeter} m</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Manual / Web</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRecord(att);
+                          setEditForm({
+                            status: att.status,
+                            sessionName: att.sessionName || "Sesi 1",
+                            checkInTime: att.checkInTime,
+                            checkOutTime: att.checkOutTime || "-",
+                            notes: att.notes || "",
+                          });
+                          setIsEditModalOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#0b1329] text-slate-600 dark:text-slate-300 hover:text-emerald-600 font-bold inline-flex items-center gap-1 cursor-pointer border border-slate-200 dark:border-[#1d2d5a]"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecordToDelete(att)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-bold inline-flex items-center gap-1 cursor-pointer border border-rose-200 dark:border-rose-800/60"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {att.notes && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0b1329]/70 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-[#1d2d5a]">
+                      {att.notes}
+                    </div>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="bg-white dark:bg-[#0f1a36] rounded-2xl border border-slate-200 dark:border-[#1d2d5a] p-6 text-center text-xs text-slate-400">
+                Belum ada riwayat presensi tutor atau asisten untuk periode yang dipilih.
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block bg-white dark:bg-[#0f1a36] rounded-3xl border border-slate-200 dark:border-[#1d2d5a] shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs whitespace-nowrap">
                 <thead>
@@ -1682,7 +1910,7 @@ export default function PresensiTutorAdminPage() {
                                 {att.tutorName}
                               </span>
                               <span className="text-[10px] text-slate-400 ml-1.5 font-medium">
-                                • {att.tutorRole === "BRANCH_ASSISTANT" ? "Asisten Cabang" : att.tutorRole} ({att.branchName})
+                                • {formatTutorRoleLabel(att.tutorRole)} ({att.branchName})
                               </span>
                             </div>
                           </div>
@@ -1724,17 +1952,9 @@ export default function PresensiTutorAdminPage() {
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 whitespace-nowrap ${
-                              att.status === "HADIR"
-                                ? "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-                                : att.status === "TERLAMBAT"
-                                ? "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700"
-                                : att.status === "IZIN"
-                                ? "bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800"
-                                : att.status === "SAKIT"
-                                ? "bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800"
-                                : "bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
-                            }`}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 whitespace-nowrap ${getStatusBadgeClasses(
+                              att.status
+                            )}`}
                           >
                             <span>{att.status}</span>
                             {att.status === "TERLAMBAT" && att.lateMinutes && att.lateMinutes > 0 ? (
@@ -1782,7 +2002,7 @@ export default function PresensiTutorAdminPage() {
                   ) : (
                     <tr>
                       <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
-                        Belum ada riwayat presensi tutor untuk periode yang dipilih.
+                        Belum ada riwayat presensi tutor atau asisten untuk periode yang dipilih.
                       </td>
                     </tr>
                   )}
@@ -1796,7 +2016,7 @@ export default function PresensiTutorAdminPage() {
       {/* Edit Modal */}
       {isEditModalOpen && editingRecord && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white dark:bg-[#0f1a36] rounded-3xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-[#1d2d5a] shadow-2xl">
+          <div className="bg-white dark:bg-[#0f1a36] rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 border border-slate-200 dark:border-[#1d2d5a] shadow-2xl">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100 dark:border-[#1d2d5a]">
               {editingRecord.avatarUrl ? (
                 <img
@@ -1926,7 +2146,7 @@ export default function PresensiTutorAdminPage() {
       {/* Copy Schedule Modal */}
       {isCopyModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white dark:bg-[#0f1a36] rounded-3xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-[#1d2d5a] shadow-2xl">
+          <div className="bg-white dark:bg-[#0f1a36] rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 border border-slate-200 dark:border-[#1d2d5a] shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                 Salin Jadwal Hari {DAYS_LIST.find((d) => d.key === selectedDayKey)?.label}
