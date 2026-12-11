@@ -24,11 +24,12 @@ import {
 } from "lucide-react";
 import { useCurrentUser } from "@/lib/useCurrentUser";
 import { useAppStore } from "@/lib/store";
+import { compressImageFileToDataUrl } from "@/lib/image-compress";
 
 export default function PengaturanPage() {
   const currentUser = useCurrentUser();
   const { isSuperAdmin, allowedBranch } = currentUser;
-  const { branchAdmins, updateBranchAdmin, branches, updateBranch } = useAppStore();
+  const { branchAdmins, branches, refreshData } = useAppStore();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -106,21 +107,30 @@ export default function PengaturanPage() {
     setPhone(matchedAdmin?.phone && matchedAdmin.phone !== "-" ? matchedAdmin.phone : "0853-8478-0910");
   }, [currentUser, matchedAdmin]);
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 4 * 1024 * 1024) {
-        setStatusAlert({
-          type: "error",
-          message: "Ukuran file terlalu besar. Maksimal 4 MB.",
-        });
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setAvatarUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setStatusAlert({
+        type: "error",
+        message: "Ukuran file terlalu besar. Maksimal 20 MB.",
+      });
+      return;
+    }
+    try {
+      const compressed = await compressImageFileToDataUrl(file, {
+        maxWidth: 360,
+        maxHeight: 360,
+        mimeType: "image/jpeg",
+        quality: 0.82,
+        maxBytes: 90 * 1024,
+      });
+      setAvatarUrl(compressed);
+    } catch {
+      setStatusAlert({
+        type: "error",
+        message: "Gagal memproses foto profil. Coba pilih gambar lain.",
+      });
     }
   };
 
@@ -187,32 +197,12 @@ export default function PengaturanPage() {
     });
   };
 
-  const resizeSignatureImage = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxWidth = 600;
-          const scale = Math.min(1, maxWidth / img.width);
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve(e.target?.result as string);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL("image/png"));
-        };
-        img.onerror = () => resolve(e.target?.result as string);
-        img.src = e.target?.result as string;
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
+  const resizeSignatureImage = (file: File): Promise<string> =>
+    compressImageFileToDataUrl(file, {
+      maxWidth: 600,
+      maxHeight: 400,
+      mimeType: "image/png",
     });
-  };
 
   const handleSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -268,14 +258,11 @@ export default function PengaturanPage() {
         throw new Error(errData.error || "Gagal menyimpan ke database server.");
       }
 
-      updateBranch(activeBranch.id, {
-        name: activeBranch.name,
-        bankName: branchBankName,
-        accountNumber: branchAccountNumber,
-        accountHolder: branchAccountHolder,
-        adminName: branchAdminName,
-        signatureUrl: branchSignatureUrl,
-      });
+      const savedBranch = await res.json().catch(() => null);
+      if (savedBranch?.signatureUrl !== undefined) {
+        setBranchSignatureUrl(savedBranch.signatureUrl || "");
+      }
+      await refreshData();
 
       setBranchAlert({
         type: "success",
@@ -341,11 +328,10 @@ export default function PengaturanPage() {
         throw new Error(errData.error || "Gagal menyimpan perubahan ke server.");
       }
 
-      updateBranchAdmin(adminId, {
-        fullName,
-        phone,
-        avatarUrl,
-      });
+      const savedAdmin = await res.json().catch(() => null);
+      const nextAvatarUrl =
+        savedAdmin && savedAdmin.avatarUrl !== undefined ? savedAdmin.avatarUrl : avatarUrl;
+      setAvatarUrl(nextAvatarUrl || "");
 
       // Update local storage so sidebar immediately reflects new name/avatar
       try {
@@ -357,10 +343,12 @@ export default function PengaturanPage() {
             ...parsed,
             name: fullName,
             email,
-            avatarUrl,
+            avatarUrl: nextAvatarUrl || "",
           })
         );
       } catch {}
+
+      await refreshData();
 
       const hasPasswordChange = password.trim().length > 0;
       setStatusAlert({

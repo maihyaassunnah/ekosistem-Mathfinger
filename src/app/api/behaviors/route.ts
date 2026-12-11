@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { jsonWithETag } from "@/lib/http-cache";
 
 // GET /api/behaviors - Ambil riwayat penilaian keaktifan siswa
 export async function GET(req: Request) {
@@ -69,7 +70,7 @@ export async function GET(req: Request) {
       programType: b.programType,
     }));
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching behaviors:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

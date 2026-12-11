@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import {
+  jsonWithETag,
+  toCachedMediaUrl,
+  isCachedMediaProxyUrl,
+} from "@/lib/http-cache";
 
 // GET /api/branches - Fetch all branches with student and admin counts
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const { error } = await requireAuth();
     if (error) return error;
@@ -21,6 +26,12 @@ export async function GET() {
     const formatted = branches.map((b) => {
       const liveRevenue = b.invoices.reduce((sum, inv) => sum + Number(inv.amount), 0);
       const defaultRevenue = b.branchCode === "SKT" ? 3250000 : 4355000;
+      const sigProxy = toCachedMediaUrl(
+        "signature",
+        b.id,
+        b.setting?.signatureUrl,
+        b.setting?.updatedAt
+      );
       return {
         id: b.id,
         code: b.branchCode,
@@ -36,11 +47,11 @@ export async function GET() {
         accountNumber: b.setting?.accountNumber || null,
         accountHolder: b.setting?.accountHolder || null,
         adminName: b.setting?.adminName || null,
-        signatureUrl: b.setting?.signatureUrl || null,
+        signatureUrl: sigProxy || null,
       };
     });
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching branches:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -168,12 +179,14 @@ export async function PUT(req: Request) {
 
     // If branch finance & signature settings provided, upsert into branch_settings table
     let settingRecord = null;
+    const shouldUpdateSignature =
+      signatureUrl !== undefined && !isCachedMediaProxyUrl(signatureUrl, "signature");
     if (
       bankName !== undefined ||
       accountNumber !== undefined ||
       accountHolder !== undefined ||
       adminName !== undefined ||
-      signatureUrl !== undefined
+      shouldUpdateSignature
     ) {
       settingRecord = await prisma.branchSetting.upsert({
         where: { branchId: branch.id },
@@ -183,14 +196,14 @@ export async function PUT(req: Request) {
           accountNumber: accountNumber || null,
           accountHolder: accountHolder || null,
           adminName: adminName || null,
-          signatureUrl: signatureUrl || null,
+          signatureUrl: shouldUpdateSignature ? signatureUrl || null : null,
         },
         update: {
           ...(bankName !== undefined ? { bankName } : {}),
           ...(accountNumber !== undefined ? { accountNumber } : {}),
           ...(accountHolder !== undefined ? { accountHolder } : {}),
           ...(adminName !== undefined ? { adminName } : {}),
-          ...(signatureUrl !== undefined ? { signatureUrl } : {}),
+          ...(shouldUpdateSignature ? { signatureUrl: signatureUrl || null } : {}),
         },
       });
     } else {
@@ -230,7 +243,13 @@ export async function PUT(req: Request) {
       accountNumber: settingRecord?.accountNumber || null,
       accountHolder: settingRecord?.accountHolder || null,
       adminName: settingRecord?.adminName || null,
-      signatureUrl: settingRecord?.signatureUrl || null,
+      signatureUrl:
+        toCachedMediaUrl(
+          "signature",
+          updated.id,
+          settingRecord?.signatureUrl,
+          settingRecord?.updatedAt
+        ) || null,
     });
   } catch (error: any) {
     console.error("Error updating branch:", error);

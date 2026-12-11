@@ -3,6 +3,7 @@ import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { toCachedMediaUrl } from "@/lib/http-cache";
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -71,11 +72,10 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Kata sandi yang Anda masukkan salah.");
         }
 
+        const resolvedAvatar = toCachedMediaUrl("avatar", user.id, user.avatarUrl, user.updatedAt);
         const safeAvatar =
-          user.avatarUrl &&
-          !user.avatarUrl.startsWith("data:") &&
-          user.avatarUrl.length < 500
-            ? user.avatarUrl
+          resolvedAvatar && !resolvedAvatar.startsWith("data:") && resolvedAvatar.length < 500
+            ? resolvedAvatar
             : null;
 
         return {
@@ -196,11 +196,17 @@ export const authOptions: NextAuthOptions = {
                   };
                 }
 
+                const resolvedTargetAvatar = toCachedMediaUrl(
+                  "avatar",
+                  targetUser.id,
+                  targetUser.avatarUrl,
+                  targetUser.updatedAt
+                );
                 const safeTargetAvatar =
-                  targetUser.avatarUrl &&
-                  !targetUser.avatarUrl.startsWith("data:") &&
-                  targetUser.avatarUrl.length < 500
-                    ? targetUser.avatarUrl
+                  resolvedTargetAvatar &&
+                  !resolvedTargetAvatar.startsWith("data:") &&
+                  resolvedTargetAvatar.length < 500
+                    ? resolvedTargetAvatar
                     : null;
 
                 token.id = targetUser.id;
@@ -237,8 +243,14 @@ export const authOptions: NextAuthOptions = {
             (session.user as any).role = dbUser.role;
             (session.user as any).branchName =
               dbUser.branch?.branchName || "Semua Cabang (Pusat)";
-            if (dbUser.avatarUrl && !dbUser.avatarUrl.startsWith("data:") && dbUser.avatarUrl.length < 500) {
-              session.user.image = dbUser.avatarUrl;
+            const resolvedDbAvatar = toCachedMediaUrl(
+              "avatar",
+              dbUser.id,
+              dbUser.avatarUrl,
+              dbUser.updatedAt
+            );
+            if (resolvedDbAvatar && !resolvedDbAvatar.startsWith("data:") && resolvedDbAvatar.length < 500) {
+              session.user.image = resolvedDbAvatar;
             }
           }
         }

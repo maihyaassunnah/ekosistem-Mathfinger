@@ -15,6 +15,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useAppStore, LandingHeroConfig } from "@/lib/store";
+import { compressImageFileForUpload } from "@/lib/image-compress";
 
 interface WebsiteMediaHeroTabProps {
   onNotify: (msg: string) => void;
@@ -33,8 +34,13 @@ export default function WebsiteMediaHeroTab({ onNotify }: WebsiteMediaHeroTabPro
   const handleUploadImage = async (field: keyof LandingHeroConfig, file: File) => {
     setUploadingField(field);
     try {
+      const processedFile = await compressImageFileForUpload(file, {
+        maxWidth: 1280,
+        maxHeight: 1280,
+        maxBytes: 350 * 1024,
+      });
       const data = new FormData();
-      data.append("file", file);
+      data.append("file", processedFile);
 
       const res = await fetch("/api/upload", {
         method: "POST",

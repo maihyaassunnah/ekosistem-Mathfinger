@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { toCachedMediaUrl } from "@/lib/http-cache";
 import { DEFAULT_WEEKLY_SCHEDULE } from "@/app/api/branch-qr-config/route";
 
 // Helper: Haversine distance in meters
@@ -142,6 +143,7 @@ export async function GET(req: Request) {
             email: true,
             role: true,
             avatarUrl: true,
+            updatedAt: true,
             branch: {
               select: {
                 id: true,
@@ -168,7 +170,7 @@ export async function GET(req: Request) {
       tutorName: r.user?.fullName || "Tutor",
       tutorEmail: r.user?.email || "-",
       tutorRole: r.user?.role || "TUTOR",
-      avatarUrl: r.user?.avatarUrl || "",
+      avatarUrl: toCachedMediaUrl("avatar", r.userId, r.user?.avatarUrl, r.user?.updatedAt),
       branchId: r.branchId,
       branchName: (r.user as any)?.branch?.branchName || r.branch?.branchName || "Singkut",
       date: r.attendanceDate.toISOString().split("T")[0],

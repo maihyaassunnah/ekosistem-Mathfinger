@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { jsonWithETag } from "@/lib/http-cache";
 
 // Helper to resolve branchId
 async function resolveBranchId(branchId?: string | null, branchName?: string | null) {
@@ -80,7 +81,7 @@ export async function GET(req: Request) {
       };
     });
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching curriculums:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

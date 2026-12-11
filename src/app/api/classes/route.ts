@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { jsonWithETag } from "@/lib/http-cache";
 
 // GET /api/classes - List all classes with branch details
 export async function GET(req: Request) {
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
       })
     );
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching classes:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

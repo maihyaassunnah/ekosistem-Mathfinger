@@ -39,6 +39,8 @@ export function syncLoggedUserCache(user: {
 } | null) {
   if (typeof window === "undefined") return;
   try {
+    // Clear conditional ETag cache whenever account changes so new user gets fresh scoped data
+    localStorage.removeItem("mf_api_etags");
     if (!user) {
       localStorage.removeItem("mf_logged_user");
       return;

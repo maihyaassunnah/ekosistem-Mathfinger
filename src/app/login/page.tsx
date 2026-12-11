@@ -70,6 +70,7 @@ function LoginForm() {
         setSuccessPhaseText("Kredensial valid. Menyiapkan hak akses...");
 
         try {
+          localStorage.removeItem("mf_api_etags");
           let avatarUrl = "";
           try {
             const adminRes = await fetch("/api/admins").then((r) => r.json());

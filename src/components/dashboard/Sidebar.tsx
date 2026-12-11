@@ -994,6 +994,7 @@ function SidebarInner({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                   onClick={() => {
                     if (typeof window !== "undefined") {
                       localStorage.removeItem("mf_logged_user");
+                      localStorage.removeItem("mf_api_etags");
                     }
                     signOut({ callbackUrl: "/login" });
                   }}

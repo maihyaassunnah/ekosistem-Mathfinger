@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { jsonWithETag } from "@/lib/http-cache";
 
 // Helper to get normalized UTC date range for a date string (YYYY-MM-DD)
 function getDateRange(dateInput: string | Date | undefined) {
@@ -71,7 +72,7 @@ export async function GET(req: Request) {
       isJoined: g.isJoined,
     }));
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching grades:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

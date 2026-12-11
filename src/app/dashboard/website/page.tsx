@@ -38,6 +38,7 @@ import WebsiteMediaHeroTab from "@/components/dashboard/website/WebsiteMediaHero
 import WebsiteTestimonialsTab from "@/components/dashboard/website/WebsiteTestimonialsTab";
 import WebsiteNewsTab from "@/components/dashboard/website/WebsiteNewsTab";
 import WebsiteEventsTab from "@/components/dashboard/website/WebsiteEventsTab";
+import { compressImageFileForUpload } from "@/lib/image-compress";
 
 function WebsiteManagementContent() {
   const searchParams = useSearchParams();
@@ -208,8 +209,14 @@ function WebsiteManagementContent() {
 
     setIsUploadingPartnerLogo(true);
     try {
+      const processedFile = await compressImageFileForUpload(file, {
+        maxWidth: 512,
+        maxHeight: 512,
+        mimeType: "image/png",
+        maxBytes: 220 * 1024,
+      });
       const data = new FormData();
-      data.append("file", file);
+      data.append("file", processedFile);
 
       const res = await fetch("/api/upload", {
         method: "POST",

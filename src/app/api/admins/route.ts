@@ -2,9 +2,41 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { requireAuth } from "@/lib/auth-guard";
+import {
+  jsonWithETag,
+  toCachedMediaUrl,
+  isCachedMediaProxyUrl,
+} from "@/lib/http-cache";
+
+const MAX_INLINE_AVATAR_CHARS = 1_500_000;
+
+function formatAdminUser(u: any) {
+  return {
+    id: u.id,
+    fullName: u.fullName,
+    email: u.email,
+    phone: u.phone || "-",
+    avatarUrl: toCachedMediaUrl("avatar", u.id, u.avatarUrl, u.updatedAt),
+    branchName: u.branch ? u.branch.branchName : "Semua Cabang (Pusat)",
+    role:
+      u.role === "SUPER_ADMIN"
+        ? "Super Admin"
+        : u.role === "BRANCH_ADMIN"
+        ? "Admin Cabang"
+        : u.role === "BRANCH_ASSISTANT"
+        ? "Asisten Cabang"
+        : "Tutor",
+    status: u.status === "ACTIVE" ? "Aktif" : "Nonaktif",
+    ttl: u.ttl || "",
+    address: u.address || "",
+    lastEducation: u.lastEducation || "",
+    gender: u.gender || "",
+    createdAt: u.createdAt.toISOString().split("T")[0],
+  };
+}
 
 // GET /api/admins - Fetch all registered admin and staff accounts (Requires Login)
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const { error } = await requireAuth();
     if (error) return error;
@@ -14,30 +46,9 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
     });
 
-    const formatted = users.map((u) => ({
-      id: u.id,
-      fullName: u.fullName,
-      email: u.email,
-      phone: u.phone || "-",
-      avatarUrl: u.avatarUrl || "",
-      branchName: u.branch ? u.branch.branchName : "Semua Cabang (Pusat)",
-      role:
-        u.role === "SUPER_ADMIN"
-          ? "Super Admin"
-          : u.role === "BRANCH_ADMIN"
-          ? "Admin Cabang"
-          : u.role === "BRANCH_ASSISTANT"
-          ? "Asisten Cabang"
-          : "Tutor",
-      status: u.status === "ACTIVE" ? "Aktif" : "Nonaktif",
-      ttl: (u as any).ttl || "",
-      address: (u as any).address || "",
-      lastEducation: (u as any).lastEducation || "",
-      gender: (u as any).gender || "",
-      createdAt: u.createdAt.toISOString().split("T")[0],
-    }));
+    const formatted = users.map(formatAdminUser);
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching admins:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -91,6 +102,17 @@ export async function POST(req: Request) {
     else if (role === "Tutor") dbRole = "TUTOR";
     else dbRole = "BRANCH_ADMIN";
 
+    if (
+      typeof body.avatarUrl === "string" &&
+      body.avatarUrl.startsWith("data:") &&
+      body.avatarUrl.length > MAX_INLINE_AVATAR_CHARS
+    ) {
+      return NextResponse.json(
+        { error: "Ukuran foto profil melebihi batas. Harap unggah ulang agar terkompresi otomatis." },
+        { status: 400 }
+      );
+    }
+
     // Encrypt password securely using Bcrypt (Cost 10)
     const rawPassword = password && password.trim().length > 0 ? password.trim() : "password123";
     const passwordHash = await bcrypt.hash(rawPassword, 10);
@@ -104,7 +126,10 @@ export async function POST(req: Request) {
         status: status === "Nonaktif" ? "INACTIVE" : "ACTIVE",
         branchId,
         phone: phone || null,
-        avatarUrl: body.avatarUrl || null,
+        avatarUrl:
+          body.avatarUrl && !isCachedMediaProxyUrl(body.avatarUrl, "avatar")
+            ? body.avatarUrl
+            : null,
         ttl: ttl || null,
         address: address || null,
         lastEducation: lastEducation || null,
@@ -113,31 +138,7 @@ export async function POST(req: Request) {
       include: { branch: true },
     });
 
-    return NextResponse.json(
-      {
-        id: created.id,
-        fullName: created.fullName,
-        email: created.email,
-        phone: created.phone || "-",
-        avatarUrl: created.avatarUrl || "",
-        branchName: created.branch?.branchName || "Semua Cabang (Pusat)",
-        role:
-          created.role === "SUPER_ADMIN"
-            ? "Super Admin"
-            : created.role === "BRANCH_ADMIN"
-            ? "Admin Cabang"
-            : created.role === "BRANCH_ASSISTANT"
-            ? "Asisten Cabang"
-            : "Tutor",
-        status: created.status === "ACTIVE" ? "Aktif" : "Nonaktif",
-        ttl: (created as any).ttl || "",
-        address: (created as any).address || "",
-        lastEducation: (created as any).lastEducation || "",
-        gender: (created as any).gender || "",
-        createdAt: created.createdAt.toISOString().split("T")[0],
-      },
-      { status: 201 }
-    );
+    return NextResponse.json(formatAdminUser(created), { status: 201 });
   } catch (error: any) {
     console.error("Error creating admin account:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -218,13 +219,29 @@ export async function PUT(req: Request) {
       passwordHash = await bcrypt.hash(password.trim(), 10);
     }
 
+    if (
+      typeof body.avatarUrl === "string" &&
+      body.avatarUrl.startsWith("data:") &&
+      body.avatarUrl.length > MAX_INLINE_AVATAR_CHARS
+    ) {
+      return NextResponse.json(
+        { error: "Ukuran foto profil melebihi batas. Harap unggah ulang agar terkompresi otomatis." },
+        { status: 400 }
+      );
+    }
+
+    let avatarUpdateData: { avatarUrl?: string | null } = {};
+    if (body.avatarUrl !== undefined && !isCachedMediaProxyUrl(body.avatarUrl, "avatar")) {
+      avatarUpdateData = { avatarUrl: body.avatarUrl || null };
+    }
+
     const updated = await prisma.user.update({
       where: { id },
       data: {
         ...(fullName ? { fullName } : {}),
         ...(email ? { email: email.toLowerCase().trim() } : {}),
         ...(body.phone !== undefined ? { phone: body.phone } : {}),
-        ...(body.avatarUrl !== undefined ? { avatarUrl: body.avatarUrl } : {}),
+        ...avatarUpdateData,
         ...(ttl !== undefined ? { ttl } : {}),
         ...(address !== undefined ? { address } : {}),
         ...(lastEducation !== undefined ? { lastEducation } : {}),
@@ -237,28 +254,7 @@ export async function PUT(req: Request) {
       include: { branch: true },
     });
 
-    return NextResponse.json({
-      id: updated.id,
-      fullName: updated.fullName,
-      email: updated.email,
-      phone: updated.phone || "-",
-      avatarUrl: updated.avatarUrl || "",
-      branchName: updated.branch?.branchName || "Semua Cabang (Pusat)",
-      role:
-        updated.role === "SUPER_ADMIN"
-          ? "Super Admin"
-          : updated.role === "BRANCH_ADMIN"
-          ? "Admin Cabang"
-          : updated.role === "BRANCH_ASSISTANT"
-          ? "Asisten Cabang"
-          : "Tutor",
-      status: updated.status === "ACTIVE" ? "Aktif" : "Nonaktif",
-      ttl: (updated as any).ttl || "",
-      address: (updated as any).address || "",
-      lastEducation: (updated as any).lastEducation || "",
-      gender: (updated as any).gender || "",
-      createdAt: updated.createdAt.toISOString().split("T")[0],
-    });
+    return NextResponse.json(formatAdminUser(updated));
   } catch (error: any) {
     console.error("Error updating admin account:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

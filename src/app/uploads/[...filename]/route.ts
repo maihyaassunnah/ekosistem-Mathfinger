@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
@@ -21,7 +22,7 @@ export async function GET(
       const altPath = path.join("/app/public/uploads", safePath);
       if (fs.existsSync(altPath)) {
         const fileBuffer = fs.readFileSync(altPath);
-        return createResponse(altPath, fileBuffer);
+        return createResponse(req, altPath, fileBuffer);
       }
 
       // 2. Fallback: Auto-fetch & cache from VPS production domain if running on local
@@ -38,7 +39,7 @@ export async function GET(
             await fs.promises.mkdir(uploadsDir, { recursive: true });
             await fs.promises.writeFile(filePath, buffer);
           } catch {}
-          return createResponse(filePath, buffer);
+          return createResponse(req, filePath, buffer);
         }
       } catch (proxyErr) {
         console.warn("Auto-sync from VPS failed:", proxyErr);
@@ -48,14 +49,14 @@ export async function GET(
     }
 
     const fileBuffer = fs.readFileSync(filePath);
-    return createResponse(filePath, fileBuffer);
+    return createResponse(req, filePath, fileBuffer);
   } catch (err: any) {
     console.error("Error serving uploaded file:", err);
     return new NextResponse("Internal Server Error", { status: 500 });
   }
 }
 
-function createResponse(filePath: string, buffer: Buffer) {
+function createResponse(req: Request, filePath: string, buffer: Buffer) {
   const ext = path.extname(filePath).toLowerCase();
 
   const mimeTypes: Record<string, string> = {
@@ -68,12 +69,28 @@ function createResponse(filePath: string, buffer: Buffer) {
   };
 
   const contentType = mimeTypes[ext] || "application/octet-stream";
+  const etag = `"${crypto.createHash("sha1").update(buffer).digest("hex")}"`;
+  const cacheControl = "public, max-age=31536000, immutable";
+
+  const ifNoneMatch = req.headers.get("if-none-match");
+  if (ifNoneMatch && ifNoneMatch.replace(/^W\//, "") === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        "Cache-Control": cacheControl,
+      },
+    });
+  }
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,
     headers: {
       "Content-Type": contentType,
-      "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      ETag: etag,
+      "Cache-Control": cacheControl,
+      "Content-Length": String(buffer.length),
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

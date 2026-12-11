@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useAppStore, LandingTestimonialItem } from "@/lib/store";
+import { compressImageFileForUpload } from "@/lib/image-compress";
 
 interface WebsiteTestimonialsTabProps {
   onNotify: (msg: string) => void;
@@ -82,8 +83,13 @@ export default function WebsiteTestimonialsTab({ onNotify }: WebsiteTestimonials
 
     setIsUploading(true);
     try {
+      const processedFile = await compressImageFileForUpload(file, {
+        maxWidth: 640,
+        maxHeight: 640,
+        maxBytes: 180 * 1024,
+      });
       const data = new FormData();
-      data.append("file", file);
+      data.append("file", processedFile);
 
       const res = await fetch("/api/upload", {
         method: "POST",

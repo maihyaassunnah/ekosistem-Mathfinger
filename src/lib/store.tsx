@@ -1,6 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { StudentItem, BranchItem, STUDENTS_DATA, BRANCHES_DATA } from "./mock-data";
 
 export interface ClassItem {
@@ -8410,6 +8411,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const [landingPartners, setLandingPartners] = useState<LandingPartnerItem[]>(INITIAL_LANDING_PARTNERS);
   const [levelColumns, setLevelColumns] = useState<LevelProgressionConfig[]>(INITIAL_LEVEL_COLUMNS);
   const [studentLevelRecords, setStudentLevelRecords] = useState<StudentLevelRecord[]>(INITIAL_STUDENT_LEVEL_RECORDS);
+  const pathname = usePathname();
+  const hasLoadedDashboardRef = useRef(false);
 
   // Save to LocalStorage helper
   const save = useCallback((key: string, value: any) => {
@@ -8420,29 +8423,68 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Realtime Data Fetcher from PostgreSQL (optimized with conditional website loading)
+  // Conditional ETag fetch helper: returns null on 304 Not Modified so client keeps device cache (0 bytes re-downloaded)
+  const fetchWithDeviceCache = useCallback(async (url: string, cacheKey?: string) => {
+    const headers: Record<string, string> = {};
+    let currentEtags: Record<string, string> = {};
+    try {
+      const rawEtags = localStorage.getItem("mf_api_etags");
+      if (rawEtags) currentEtags = JSON.parse(rawEtags);
+      const hasLocalData = cacheKey ? Boolean(localStorage.getItem(cacheKey)) : false;
+      if (hasLocalData && currentEtags[url]) {
+        headers["If-None-Match"] = currentEtags[url];
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const res = await fetch(url, { cache: "no-store", headers });
+    if (res.status === 304) return null;
+    if (!res.ok) return null;
+
+    const newEtag = res.headers.get("etag");
+    if (newEtag) {
+      try {
+        const latest = localStorage.getItem("mf_api_etags");
+        const parsed = latest ? JSON.parse(latest) : {};
+        parsed[url] = newEtag;
+        localStorage.setItem("mf_api_etags", JSON.stringify(parsed));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return await res.json();
+  }, []);
+
+  // Realtime Data Fetcher from PostgreSQL (optimized with device ETag caching & route scoping)
   const fetchAllLiveData = useCallback(async (includeWebsite = false) => {
     try {
+      const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+      const isPublicLanding = currentPath === "/" || currentPath === "/login";
       const isWebsiteRoute =
-        typeof window !== "undefined" &&
-        (window.location.pathname === "/" || window.location.pathname.startsWith("/dashboard/website"));
+        currentPath === "/" || currentPath.startsWith("/dashboard/website");
+      const shouldFetchDashboard = !isPublicLanding;
       const shouldFetchWebsite = includeWebsite || isWebsiteRoute;
 
-      const fetchPromises: Promise<any>[] = [
-        fetch("/api/students", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/branches", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/admins", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/classes", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/journals", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/grades", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/behaviors", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/curriculums", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/invoices", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/mutations", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/attendances", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/transactions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/level-progress", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      const dashboardSpecs: Array<[string, string]> = [
+        ["/api/students", "mf_students"],
+        ["/api/branches", "mf_branches"],
+        ["/api/admins", "mf_branchAdmins"],
+        ["/api/classes", "mf_classes"],
+        ["/api/journals", "mf_journals"],
+        ["/api/grades", "mf_grades"],
+        ["/api/behaviors", "mf_behaviors"],
+        ["/api/curriculums", "mf_curriculum"],
+        ["/api/invoices", "mf_invoices"],
+        ["/api/mutations", "mf_mutations"],
+        ["/api/attendances", "mf_attendances"],
+        ["/api/transactions", "mf_transactions"],
+        ["/api/level-progress", "mf_level_progression_columns"],
       ];
+
+      const fetchPromises: Promise<any>[] = shouldFetchDashboard
+        ? dashboardSpecs.map(([url, cacheKey]) => fetchWithDeviceCache(url, cacheKey))
+        : dashboardSpecs.map(() => Promise.resolve(null));
 
       if (shouldFetchWebsite) {
         fetchPromises.push(
@@ -8631,13 +8673,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.warn("Error synchronizing live PostgreSQL data:", err);
     }
-  }, [save]);
+  }, [save, fetchWithDeviceCache]);
 
   // Initial Load from LocalStorage and Realtime PostgreSQL Sync
   useEffect(() => {
     try {
-      const CURRENT_DATA_VERSION = "mf_live_sync_v16";
+      const CURRENT_DATA_VERSION = "mf_live_sync_v17";
       if (localStorage.getItem("mf_data_version") !== CURRENT_DATA_VERSION) {
+        localStorage.removeItem("mf_api_etags");
         localStorage.removeItem("mf_students");
         localStorage.removeItem("mf_classes");
         localStorage.removeItem("mf_branches");
@@ -8761,13 +8804,16 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     }
 
     // 1. Fetch live data immediately from PostgreSQL (including website on initial load)
+    if (typeof window !== "undefined" && window.location.pathname.startsWith("/dashboard")) {
+      hasLoadedDashboardRef.current = true;
+    }
     fetchAllLiveData(true);
 
-    // 2. Re-fetch live data whenever window / tab gains focus (throttled to at most once per 15s)
+    // 2. Re-fetch live data whenever window / tab gains focus (throttled to at most once per 60s; ETag skips unchanged endpoints)
     let lastRefocusSync = Date.now();
     const handleRevalidate = () => {
       const now = Date.now();
-      if (now - lastRefocusSync > 15000 && document.visibilityState === "visible") {
+      if (now - lastRefocusSync > 60000 && document.visibilityState === "visible") {
         lastRefocusSync = now;
         fetchAllLiveData(false);
       }
@@ -8791,12 +8837,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("storage", handleStorageChange);
 
-    // 4. Real-time background sync every 45 seconds (optimized from 12s)
+    // 4. Real-time background sync every 2 minutes (304 ETag skips unchanged data with 0 bytes)
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         fetchAllLiveData(false);
       }
-    }, 45000);
+    }, 120000);
 
     return () => {
       window.removeEventListener("focus", handleRevalidate);
@@ -8805,6 +8851,19 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       clearInterval(interval);
     };
   }, [fetchAllLiveData]);
+
+  // Sync dashboard data immediately when transitioning from public/login route into /dashboard
+  useEffect(() => {
+    if (!pathname) return;
+    if (pathname.startsWith("/dashboard")) {
+      if (!hasLoadedDashboardRef.current) {
+        hasLoadedDashboardRef.current = true;
+        fetchAllLiveData(pathname.startsWith("/dashboard/website"));
+      }
+    } else {
+      hasLoadedDashboardRef.current = false;
+    }
+  }, [pathname, fetchAllLiveData]);
 
   // Student CRUD
   const addStudent = async (st: Omit<StudentItem, "id" | "index">): Promise<StudentItem | null> => {
@@ -9290,9 +9349,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       .then((res) => (res.ok ? res.json() : null))
       .then((created) => {
         if (created && created.id) {
-          setBranchAdmins((prev) =>
-            prev.map((a) => (a.id === tempId ? { ...a, id: created.id } : a))
-          );
+          setBranchAdmins((prev) => {
+            const updatedList = prev.map((a) => (a.id === tempId ? { ...a, ...created, id: created.id } : a));
+            save("mf_branchAdmins", updatedList);
+            return updatedList;
+          });
         }
       })
       .catch((err) => console.error("Error saving admin to PostgreSQL:", err));
@@ -9309,7 +9370,18 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, ...updated }),
-    }).catch((err) => console.error("Error updating admin in PostgreSQL:", err));
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((saved) => {
+        if (saved && saved.id) {
+          setBranchAdmins((prev) => {
+            const updatedList = prev.map((a) => (a.id === id ? { ...a, ...saved } : a));
+            save("mf_branchAdmins", updatedList);
+            return updatedList;
+          });
+        }
+      })
+      .catch((err) => console.error("Error updating admin in PostgreSQL:", err));
   };
 
   const deleteBranchAdmin = async (id: string) => {

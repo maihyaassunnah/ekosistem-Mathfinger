@@ -25,6 +25,7 @@ import {
 import { useAppStore, BranchAdminItem } from "@/lib/store";
 import { BranchItem } from "@/lib/mock-data";
 import { useCurrentUser, syncLoggedUserCache } from "@/lib/useCurrentUser";
+import { compressImageFileToDataUrl } from "@/lib/image-compress";
 import CustomSelect from "@/components/ui/CustomSelect";
 
 export default function CabangDanAdminPage() {
@@ -986,17 +987,24 @@ export default function CabangDanAdminPage() {
                           type="file"
                           accept="image/*"
                           className="hidden"
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => {
+                              try {
+                                const compressed = await compressImageFileToDataUrl(file, {
+                                  maxWidth: 360,
+                                  maxHeight: 360,
+                                  mimeType: "image/jpeg",
+                                  quality: 0.82,
+                                  maxBytes: 90 * 1024,
+                                });
                                 setAdminForm((prev) => ({
                                   ...prev,
-                                  avatarUrl: reader.result as string,
+                                  avatarUrl: compressed,
                                 }));
-                              };
-                              reader.readAsDataURL(file);
+                              } catch {
+                                setSuccessToast("Gagal memproses foto profil.");
+                              }
                             }
                           }}
                         />

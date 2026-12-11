@@ -16,6 +16,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { useAppStore, LandingNewsItem } from "@/lib/store";
+import { compressImageFileForUpload } from "@/lib/image-compress";
 
 interface WebsiteNewsTabProps {
   onNotify: (msg: string) => void;
@@ -75,8 +76,13 @@ export default function WebsiteNewsTab({ onNotify }: WebsiteNewsTabProps) {
 
     setIsUploading(true);
     try {
+      const processedFile = await compressImageFileForUpload(file, {
+        maxWidth: 1200,
+        maxHeight: 1200,
+        maxBytes: 300 * 1024,
+      });
       const data = new FormData();
-      data.append("file", file);
+      data.append("file", processedFile);
 
       const res = await fetch("/api/upload", {
         method: "POST",

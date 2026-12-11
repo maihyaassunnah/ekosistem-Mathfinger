@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { jsonWithETag } from "@/lib/http-cache";
 
 // Fallback in-memory defaults if DB is temporarily unreachable
 let memoryColumns = [
@@ -18,7 +19,7 @@ let memoryRecords: Array<{
   updatedAt?: string;
 }> = [];
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const { error } = await requireAuth();
     if (error) return error;
@@ -61,7 +62,7 @@ export async function GET() {
         memoryRecords = formattedRecords;
       }
 
-      return NextResponse.json({
+      return jsonWithETag(req, {
         columns: formattedColumns.length > 0 ? formattedColumns : memoryColumns,
         records: formattedRecords.length > 0 ? formattedRecords : memoryRecords,
       });

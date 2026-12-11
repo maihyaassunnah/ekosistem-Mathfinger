@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
+import { jsonWithETag } from "@/lib/http-cache";
 
 // GET /api/mutations - Fetch all cash mutations (Buku Besar)
 export async function GET(req: Request) {
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
       amount: Number(m.amount),
     }));
 
-    return NextResponse.json(formatted);
+    return jsonWithETag(req, formatted);
   } catch (error: any) {
     console.error("Error fetching cash mutations:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
