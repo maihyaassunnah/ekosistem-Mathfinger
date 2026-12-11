@@ -676,7 +676,7 @@ function SidebarInner({ mobileOpen = false, onCloseMobile }: SidebarProps) {
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-50 lg:static h-screen bg-white/95 dark:bg-[#0a1128] border-r border-emerald-100/80 dark:border-[#162244] flex flex-col justify-between transition-all duration-300 shrink-0 backdrop-blur-xs ${
+      className={`no-print print:hidden fixed inset-y-0 left-0 z-50 lg:static h-screen bg-white/95 dark:bg-[#0a1128] border-r border-emerald-100/80 dark:border-[#162244] flex flex-col justify-between transition-all duration-300 shrink-0 backdrop-blur-xs ${
         collapsed ? "w-20" : "w-64"
       } ${
         mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"

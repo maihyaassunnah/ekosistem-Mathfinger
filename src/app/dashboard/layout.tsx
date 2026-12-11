@@ -36,12 +36,12 @@ export default function DashboardLayout({
   };
 
   return (
-    <div className="h-screen w-full flex overflow-hidden bg-math-pattern text-slate-900 dark:text-slate-100 font-sans relative">
+    <div className="h-screen print:h-auto w-full flex print:block overflow-hidden print:overflow-visible bg-math-pattern print:bg-white text-slate-900 dark:text-slate-100 font-sans relative">
       {/* Mobile Backdrop Overlay */}
       {mobileOpen && (
         <div
           onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
+          className="no-print print:hidden fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
           aria-label="Tutup Menu"
         />
       )}
@@ -53,10 +53,10 @@ export default function DashboardLayout({
       />
 
       {/* Main Workspace Column */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
+      <div className="flex-1 flex flex-col print:block h-screen print:h-auto overflow-hidden print:overflow-visible min-w-0">
         {/* Mobile & Tablet Header Bar (Visible on < lg, hidden on /dashboard home as it has native app header) */}
         {!isDashboardHome && (
-          <header className="lg:hidden flex items-center justify-between px-4 sm:px-6 md:px-8 py-3 bg-white/95 dark:bg-[#0a1128]/95 backdrop-blur-md border-b border-emerald-100/80 dark:border-[#162244] shrink-0 z-30 shadow-2xs">
+          <header className="no-print print:hidden lg:hidden flex items-center justify-between px-4 sm:px-6 md:px-8 py-3 bg-white/95 dark:bg-[#0a1128]/95 backdrop-blur-md border-b border-emerald-100/80 dark:border-[#162244] shrink-0 z-30 shadow-2xs">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
@@ -109,7 +109,7 @@ export default function DashboardLayout({
 
         {/* Impersonation Banner when Super Admin is controlling a branch account */}
         {currentUser.impersonatedBy && (
-          <div className="bg-gradient-to-r from-amber-50 via-amber-100/80 to-emerald-50 dark:from-amber-950/70 dark:via-amber-900/40 dark:to-emerald-950/50 border-b border-amber-200 dark:border-amber-800/70 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30 text-xs">
+          <div className="no-print print:hidden bg-gradient-to-r from-amber-50 via-amber-100/80 to-emerald-50 dark:from-amber-950/70 dark:via-amber-900/40 dark:to-emerald-950/50 border-b border-amber-200 dark:border-amber-800/70 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30 text-xs">
             <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold">
               <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
                 <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -135,7 +135,7 @@ export default function DashboardLayout({
         )}
 
         {/* Main Scrollable Content */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 pb-20 lg:pb-0">
+        <main className="flex-1 overflow-y-auto print:overflow-visible overflow-x-hidden min-w-0 pb-20 lg:pb-0 print:pb-0">
           {hasAccess ? (
             children
           ) : (
@@ -167,7 +167,7 @@ export default function DashboardLayout({
         </main>
 
         {/* Mobile & Tablet Bottom Navigation Dock (Persistent App Bar) */}
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0a1128]/95 backdrop-blur-xl border-t border-emerald-100/80 dark:border-[#162244] px-3 sm:px-6 pt-1.5 pb-2.5 shadow-2xl">
+        <nav className="no-print print:hidden lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0a1128]/95 backdrop-blur-xl border-t border-emerald-100/80 dark:border-[#162244] px-3 sm:px-6 pt-1.5 pb-2.5 shadow-2xl">
           <div className="max-w-md md:max-w-2xl lg:max-w-4xl mx-auto flex items-end justify-around relative">
             {/* 1. Home (Elevated circle when on /dashboard or clicked) */}
             <Link
