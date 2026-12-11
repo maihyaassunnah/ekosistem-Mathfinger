@@ -694,6 +694,17 @@ export default function RaporPage() {
           .no-print {
             display: none !important;
           }
+          #rapor-print-canvas,
+          #rapor-print-canvas *,
+          #printable-rapor,
+          #printable-rapor * {
+            visibility: visible !important;
+          }
+          .dark #printable-rapor table thead th {
+            background-color: #f8fafc !important;
+            color: #475569 !important;
+            border-color: #e2e8f0 !important;
+          }
           #rapor-print-canvas {
             display: block !important;
             background: transparent !important;
